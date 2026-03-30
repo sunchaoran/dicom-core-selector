@@ -1,0 +1,119 @@
+# DRC Reverse Engineering Notes
+
+这个文档记录当前对 `VitaWorks` 观察样本 `.drc` 的逆向结论。它不是官方格式说明，只基于样本二进制分析。
+
+## 当前结论
+
+观察样本里，`.drc` 不是单一图像文件，而是一个容器：
+
+1. 固定头部 `0x1024` 字节，开头是 `IPFFS`
+2. 一串顺序内容块
+3. 每两个内容块之间都有一个 16 字节分隔符
+4. 末尾是一个 footer 索引表
+
+样本中的内容块顺序是：
+
+1. 顶层 `project.xml`
+2. `segmentation/.../project.xml`
+3. `23` 个 `mesh.ply`
+4. `145` 个 `DICOM Part 10` 文件
+5. `DICOM/DICOM.xml`
+6. footer
+
+## 分隔符
+
+每个内容块后面都有：
+
+- `8` 字节 `0xff`
+- `8` 字节小端整数，表示“下一个内容块的长度”
+
+也就是：
+
+```text
+[payload]
+[ff ff ff ff ff ff ff ff]
+[next_chunk_size_le_u64]
+```
+
+注意：
+
+- XML 块本身带行尾
+- 前两个 `project.xml` 在样本里是 `CRLF`
+- `DICOM.xml` 在样本里是 `LF`
+
+## footer 文件表
+
+样本的 footer 是索引表，里面既有 UTF-16BE 的名称表，也有一张可更新的文件记录表。
+
+当前已经确认记录表的单条记录是：
+
+```text
+[BE32 id]
+[BE32 0]
+[BE64 logical_offset]
+[BE64 size]
+[BE64 0]
+```
+
+其中：
+
+- `logical_offset` 不是绝对文件偏移
+- 样本里它等于 `payload_start - 0x1010`
+- 也就是统一减去 `4112` 字节
+- 这和 `0x1000` 级别头部再加 16 字节链式前导完全对上
+
+样本里可以验证：
+
+- 顶层 `project.xml` 记录为 `offset=20 size=3202`
+- `segmentation/.../project.xml` 记录为 `offset=3238 size=27732`
+- 第一份 `mesh.ply` 记录为 `offset=30986 size=16064`
+
+## 当前工具能做什么
+
+仓库里的实验工具：
+
+- `node ./bin/observed-drc.js unpack --src <file.drc> --dst <dir>`
+- `node ./bin/observed-drc.js pack --src <dir> --out <file.drc>`
+
+能力边界：
+
+- 可以把观察到的样本格式拆开
+- 可以从拆开的目录重新打包
+- 可以在打包时更新 footer 里的文件偏移和文件大小
+- 已经能对当前样本做字节级 round-trip
+
+## 还没完全解出来的部分
+
+下面这些还不能宣称“泛化支持”：
+
+- footer 名称表里 `id` 的完整分配规则
+- 不同病例/不同 `VitaWorks` 版本是否完全同构
+- 文件数量变化时，footer 名称表和记录表总数如何扩展
+- 没有 segmentation 的最小可接受 `.drc` 是什么
+
+因此，当前工具更准确的定位是：
+
+- `template-backed packer`
+- 对当前观察到的样本结构有效
+- 适合作为进一步逆向的基础
+
+## 对“普通 CT 生成 DRC”的现实边界
+
+在当前信息下，能可靠支持的是：
+
+- 保持样本树结构不变
+- 保持 footer 记录数不变
+- 更新现有内容块并重建 `.drc`
+
+还不能可靠支持的是：
+
+- 从一套任意数量切片的普通 CT，自动生成全新的 footer 名称表
+- 自动发明新的 segmentation 节点和项目语义
+- 保证生成结果一定能被所有 `VitaWorks` 版本接受
+
+如果要把它推进到“普通 CT -> 全新 `.drc`”，下一步最有价值的是再拿到 2 到 3 个不同病例的 `.drc` 样本，对比：
+
+- footer 的名称表顺序
+- `id` 分配规律
+- 切片数变化时记录表的排列
+- segmentation 数量变化时目录树的变化
