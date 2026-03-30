@@ -1,0 +1,236 @@
+# dicom-core-selector
+
+一个面向医院 DICOM 导出目录的 Node.js CLI 工具，用来筛出更适合三维重建和薄层阅片的核心 CT 序列。
+
+这个项目来自一次实际的医院光盘整理需求，目标是把混杂在一起的 DICOM 数据、Windows 查看器、定位片、厚层重建和 SR 报告中，提取出真正适合后续导入 `3D Slicer` 或其他跨平台工具的薄层 CT 数据。
+
+## 特性
+
+- 零第三方运行时依赖
+- 直接读取标准 DICOM Part 10 文件
+- 只保留薄层 CT，自动排除常见非核心序列
+- 自动给保留序列标记 `primary` / `auxiliary`
+- 输出可读的 `SELECTION_REPORT.md` 和机器可读的 `series_summary.json`
+- 提供可测试的 Node 模块和 CLI 入口
+
+## 项目结构
+
+```text
+dicom_tools/
+├── bin/
+│   └── dicom-core-selector.js
+├── docs/
+│   └── CORE_SELECTION_LOGIC.md
+├── legacy/
+│   └── extract_core_dicom_series.py
+├── src/
+│   ├── cli/
+│   │   ├── index.js
+│   │   └── parse-args.js
+│   ├── dicom/
+│   │   ├── constants.js
+│   │   └── read-record.js
+│   ├── io/
+│   │   ├── fs-utils.js
+│   │   └── report.js
+│   ├── series/
+│   │   ├── classify-series.js
+│   │   └── group-series.js
+│   ├── utils/
+│   │   ├── series.js
+│   │   └── values.js
+│   └── index.js
+├── test/
+│   └── unit/
+│       ├── cli.test.js
+│       └── series.test.js
+├── extract_core_dicom_series.js
+├── package.json
+└── README.md
+```
+
+说明：
+
+- `src/index.js`
+  - 对外导出的主入口
+- `src/cli/`
+  - CLI 解析和终端输出
+- `src/dicom/`
+  - DICOM 元数据读取
+- `src/series/`
+  - 序列分组和筛选规则
+- `src/io/`
+  - 文件扫描、复制、报告输出
+- `src/utils/`
+  - 纯工具函数
+- `bin/dicom-core-selector.js`
+  - npm bin 入口
+- `extract_core_dicom_series.js`
+  - 兼容入口，保留旧脚本路径
+- `legacy/extract_core_dicom_series.py`
+  - 本项目早期 Python 版本，保留作参考
+
+## 安装与运行
+
+### 直接运行
+
+```bash
+node ./bin/dicom-core-selector.js \
+  --src 1/IMAGE \
+  --dst ./output \
+  --dry-run
+```
+
+### 使用兼容入口
+
+```bash
+node ./extract_core_dicom_series.js \
+  --src 1/IMAGE \
+  --dst ./output \
+  --dry-run
+```
+
+### 作为全局 CLI 使用
+
+在项目目录执行：
+
+```bash
+npm link
+```
+
+然后就可以：
+
+```bash
+dicom-core-selector --src 1/IMAGE --dst ./output --dry-run
+```
+
+## 常用命令
+
+### 先分析，不复制文件
+
+```bash
+node ./bin/dicom-core-selector.js \
+  --src 1/IMAGE \
+  --dst /tmp/dicom-core-check \
+  --dry-run
+```
+
+### 正式输出到新目录
+
+```bash
+node ./bin/dicom-core-selector.js \
+  --src 1/IMAGE \
+  --dst ./肺部三维重建_核心数据_脚本版
+```
+
+### 允许写入已有目标目录
+
+```bash
+node ./bin/dicom-core-selector.js \
+  --src 1/IMAGE \
+  --dst ./肺部三维重建_核心数据_脚本版 \
+  --overwrite
+```
+
+## 命令行参数
+
+- `--src`
+  - 源目录，通常是医院导出的 DICOM 文件夹
+- `--dst`
+  - 目标目录，脚本会把保留序列复制到这里
+- `--max-slice-thickness-mm`
+  - 默认 `1.25`
+  - 只保留不大于这个厚度的薄层 CT
+- `--exclude-keywords`
+  - 覆盖默认排除关键词
+- `--primary-kernels`
+  - 覆盖默认 kernel 优先级
+- `--dry-run`
+  - 只分析，不复制文件
+- `--overwrite`
+  - 允许写入已有目标目录
+
+## 默认筛选逻辑
+
+默认规则：
+
+1. 只保留 `CT`
+2. 排除 `topogram`、`scout`、`localizer`、`dose report`、`protocol`
+3. 只保留 `SliceThickness <= 1.25 mm` 的薄层序列
+4. 在保留的薄层序列里优先选择更适合作为主重建输入的 kernel
+5. 其余薄层 CT 仍然保留，但标记为 `auxiliary`
+
+详细说明见 [docs/CORE_SELECTION_LOGIC.md](./docs/CORE_SELECTION_LOGIC.md)
+
+## 输出内容
+
+目标目录会包含：
+
+- 每个保留序列自己的文件夹
+- `SELECTION_REPORT.md`
+- `series_summary.json`
+
+目录命名模式：
+
+```text
+CT_<slice-thickness>mm_<kernel>_<role>[_S<series-number>]
+```
+
+例如：
+
+```text
+CT_1.0mm_B30f_primary
+CT_1.0mm_B70f_auxiliary_S4
+```
+
+## 作为库使用
+
+```js
+const { extractCoreDicomSeries } = require("./src");
+
+const result = extractCoreDicomSeries({
+  src: "1/IMAGE",
+  dst: "./output",
+  dryRun: true,
+});
+
+console.log(result.retained.map((series) => ({
+  seriesNumber: series.seriesNumber,
+  description: series.seriesDescription,
+  role: series.role,
+})));
+```
+
+## 测试
+
+```bash
+npm test
+```
+
+当前测试覆盖：
+
+- 非 CT 序列的分组行为
+- 薄层 CT 的主辅序列排序
+- 输出目录命名
+- DICOM 文本字段解析辅助函数
+
+## 适用场景
+
+适合：
+
+- 医院 CT 光盘或导出目录
+- 想把混杂数据整理成适合 `3D Slicer` 的输入
+- 想从厚层、定位片、SR 报告中剥离出核心薄层 CT
+
+不适合直接替代人工判断的场景：
+
+- 多期增强 CT，需要区分动脉期、静脉期、延迟期
+- PET/CT、MR、CT 混合研究
+- 医院使用了不常见的序列命名
+
+## GitHub 前的建议
+
+如果你准备把这个目录单独上传到 GitHub，我建议你再做两件事：
+
+1. 把 `package.json` 里的 `license` 从 `UNLICENSED` 改成你自己的开源协议
+2. 根据你的公开计划，补一个英文 README 或双语 README

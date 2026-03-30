@@ -1,0 +1,14 @@
+.DS_Store
+
+# Original medical CD contents and derived datasets
+/1/
+/肺部三维重建_核心数据/
+/肺部三维重建_核心数据_脚本版/
+
+# Local package artifacts
+/dicom_tools/node_modules/
+/dicom_tools/*.tgz
+
+# Common editor noise
+.idea/
+.vscode/

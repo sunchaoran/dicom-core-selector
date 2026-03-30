@@ -1,0 +1,42 @@
+{
+  "name": "dicom-core-selector",
+  "version": "0.1.0",
+  "description": "Extract reconstruction-ready thin-slice CT series from mixed DICOM exports.",
+  "type": "commonjs",
+  "main": "./src/index.js",
+  "exports": {
+    ".": "./src/index.js",
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "dicom-core-selector": "./bin/dicom-core-selector.js",
+    "extract-core-dicom-series": "./bin/dicom-core-selector.js"
+  },
+  "files": [
+    "bin",
+    "docs",
+    "legacy",
+    "src",
+    "LICENSE",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test"
+  },
+  "directories": {
+    "bin": "bin",
+    "doc": "docs",
+    "test": "test"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "keywords": [
+    "dicom",
+    "ct",
+    "medical-imaging",
+    "3d-slicer",
+    "cli"
+  ],
+  "license": "MIT"
+}
