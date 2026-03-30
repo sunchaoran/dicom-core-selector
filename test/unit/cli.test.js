@@ -27,6 +27,25 @@ test("parseArgs reads required paths and flags", () => {
   assert.deepEqual(parsed.args.primaryKernels, ["B31F", "B30F"]);
 });
 
+test("parseArgs accepts auto-import without src", () => {
+  const parsed = parseArgs(["--auto-import", "--dst", "output", "--dry-run"]);
+
+  assert.equal(parsed.help, false);
+  assert.equal(parsed.args.autoImport, true);
+  assert.equal(parsed.args.src, "");
+  assert.equal(parsed.args.dst, "output");
+  assert.equal(parsed.args.dryRun, true);
+});
+
+test("parseArgs ignores script separator token", () => {
+  const parsed = parseArgs(["--", "--src", "input", "--dst", "output", "--dry-run"]);
+
+  assert.equal(parsed.help, false);
+  assert.equal(parsed.args.src, "input");
+  assert.equal(parsed.args.dst, "output");
+  assert.equal(parsed.args.dryRun, true);
+});
+
 test("parseArgs returns help mode", () => {
   const parsed = parseArgs(["--help"]);
 
@@ -66,4 +85,11 @@ test("parseArgs rejects invalid numeric values", () => {
 
 test("parseArgs rejects missing required flag values", () => {
   assert.throws(() => parseArgs(["--src", "--dst", "output"]), /Missing value for --src/);
+});
+
+test("parseArgs rejects src combined with auto-import", () => {
+  assert.throws(
+    () => parseArgs(["--src", "input", "--auto-import", "--dst", "output"]),
+    /Do not combine --src with --auto-import/
+  );
 });

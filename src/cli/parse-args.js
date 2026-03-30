@@ -6,6 +6,7 @@ function parseArgs(argv) {
   const args = {
     src: "",
     dst: "",
+    autoImport: false,
     maxSliceThicknessMm: 1.25,
     excludeKeywords: [...DEFAULT_EXCLUDE_KEYWORDS],
     primaryKernels: [...DEFAULT_PRIMARY_KERNELS],
@@ -16,11 +17,18 @@ function parseArgs(argv) {
   for (let index = 0; index < argv.length; index += 1) {
     const token = argv[index];
 
+    if (token === "--") {
+      continue;
+    }
     if (token === "--help" || token === "-h") {
       return { args, help: true };
     }
     if (token === "--dry-run") {
       args.dryRun = true;
+      continue;
+    }
+    if (token === "--auto-import") {
+      args.autoImport = true;
       continue;
     }
     if (token === "--overwrite") {
@@ -58,8 +66,11 @@ function parseArgs(argv) {
     throw new Error(`Unknown argument: ${token}`);
   }
 
-  if (!args.src || !args.dst) {
-    throw new Error("Both --src and --dst are required.");
+  if (args.autoImport && args.src) {
+    throw new Error("Do not combine --src with --auto-import.");
+  }
+  if (!args.dst || (!args.src && !args.autoImport)) {
+    throw new Error("Provide --dst and either --src or --auto-import.");
   }
 
   return { args, help: false };

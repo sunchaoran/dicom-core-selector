@@ -2,13 +2,17 @@
 
 A Node.js CLI for hospital DICOM export directories that extracts the core CT series better suited for thin-slice review and 3D reconstruction.
 
-This project grew out of a real-world hospital media cleanup workflow. The goal is to separate reconstruction-ready thin-slice CT data from mixed exports that may also include Windows viewers, scout images, thick-slice reconstructions, and SR reports, so the retained series can be imported into `3D Slicer` or other cross-platform tools.
+This project grew out of a real-world hospital media cleanup workflow. The goal is to separate reconstruction-ready thin-slice CT data from mixed exports that may also include Windows viewers, scout images, thick-slice reconstructions, and SR reports, so the retained series can be imported into [3D Slicer](https://github.com/Slicer/Slicer) or other cross-platform tools.
+
+The selected output is intended to serve as cleaner input for the open-source [3D Slicer](https://github.com/Slicer/Slicer) project.
 
 ## Features
 
 - Zero third-party runtime dependencies
 - Reads standard DICOM Part 10 files directly
 - Keeps only thin-slice CT series and filters out common non-core series automatically
+- Can auto-import mounted DICOM media into `input/imports/`
+- Shows CLI progress bars for import and scan phases, and writes run logs under `input/imports/logs/`
 - Marks retained series as `primary` or `auxiliary`
 - Writes a human-readable `SELECTION_REPORT.md` and a machine-readable `series_summary.json`
 - Exposes both a testable Node module and a CLI entry point
@@ -17,6 +21,8 @@ This project grew out of a real-world hospital media cleanup workflow. The goal 
 
 - `input/`
   - Local raw hospital export directory, not part of the project source
+  - When `--auto-import` is used, imported media is stored under `input/imports/<volume>-<timestamp>/`
+  - Auto-import run logs are written to `input/imports/logs/auto-import-<timestamp>.log.ndjson`
 - `output/`
   - Local derived-data directory, not part of the project source
 - Both directories are git-ignored by default
@@ -34,13 +40,16 @@ This project grew out of a real-world hospital media cleanup workflow. The goal 
 ├── src/
 │   ├── cli/
 │   │   ├── index.js
-│   │   └── parse-args.js
+│   │   ├── parse-args.js
+│   │   └── progress.js
 │   ├── dicom/
 │   │   ├── constants.js
 │   │   └── read-record.js
 │   ├── io/
+│   │   ├── auto-import.js
 │   │   ├── fs-utils.js
-│   │   └── report.js
+│   │   ├── report.js
+│   │   └── run-reporter.js
 │   ├── series/
 │   │   ├── classify-series.js
 │   │   └── group-series.js
@@ -50,9 +59,12 @@ This project grew out of a real-world hospital media cleanup workflow. The goal 
 │   └── index.js
 ├── test/
 │   └── unit/
+│       ├── auto-import.test.js
 │       ├── cli.test.js
 │       └── series.test.js
 ├── input/   # local raw export data, git-ignored
+│   └── imports/   # imported mounted-media copies, git-ignored
+│       └── logs/  # auto-import run logs, git-ignored
 ├── output/  # local derived data, git-ignored
 ├── run.js
 ├── package.json
@@ -83,13 +95,27 @@ Notes:
 
 ## Installation And Usage
 
-### Run Directly
+### Run Through A pnpm Script
+
+The simplest default entry:
 
 ```bash
-node ./bin/dicom-core-selector.js \
+pnpm run extract
+```
+
+This defaults to auto-importing mounted media and writing the selected output to `./output`.
+
+```bash
+pnpm run extract -- \
   --src input/IMAGE \
   --dst ./output \
   --dry-run
+```
+
+### Auto-import A Mounted Disc And Continue
+
+```bash
+pnpm run extract:auto-import:dry-run
 ```
 
 ### Use The Compatibility Entry
@@ -120,7 +146,7 @@ dicom-core-selector --src input/IMAGE --dst ./output --dry-run
 ### Analyze Only Without Copying Files
 
 ```bash
-node ./bin/dicom-core-selector.js \
+pnpm run extract -- \
   --src input/IMAGE \
   --dst /tmp/dicom-core-check \
   --dry-run
@@ -129,7 +155,7 @@ node ./bin/dicom-core-selector.js \
 ### Write The Selected Series To A New Directory
 
 ```bash
-node ./bin/dicom-core-selector.js \
+pnpm run extract -- \
   --src input/IMAGE \
   --dst ./output
 ```
@@ -137,16 +163,28 @@ node ./bin/dicom-core-selector.js \
 ### Allow Writing Into An Existing Destination Directory
 
 ```bash
-node ./bin/dicom-core-selector.js \
+pnpm run extract -- \
   --src input/IMAGE \
   --dst ./output \
   --overwrite
+```
+
+### Import A Mounted Disc And Write The Selected Output
+
+```bash
+pnpm run extract:auto-import
 ```
 
 ## CLI Arguments
 
 - `--src`
   - Source directory, typically a hospital-exported DICOM folder
+  - Not required when `--auto-import` is used
+- `--auto-import`
+  - Scans mounted volumes under `/Volumes/*` that contain both `DICOMDIR` and `IMAGE/`, preferring `SMARTPUB`
+  - Copies only `DICOMDIR` and `IMAGE/` into `input/imports/<volume>-<timestamp>/`
+  - Reuses an existing import when the mounted media fingerprint matches, avoiding duplicate copies
+  - Shows import and scan progress in the CLI, and writes the run log to `input/imports/logs/auto-import-<timestamp>.log.ndjson`
 - `--dst`
   - Destination directory where retained series are copied
 - `--max-slice-thickness-mm`
@@ -157,7 +195,8 @@ node ./bin/dicom-core-selector.js \
 - `--primary-kernels`
   - Overrides the default kernel priority order
 - `--dry-run`
-  - Analyzes only and does not copy files
+  - Analyzes only and does not copy the selected output series
+  - If `--auto-import` is explicitly enabled, the import step still runs or reuses an existing import
 - `--overwrite`
   - Allows writing into an existing destination directory
 
@@ -221,6 +260,7 @@ pnpm test
 Current test coverage includes:
 
 - Grouping behavior for non-CT series
+- Auto-import, mounted-media detection, and duplicate import reuse
 - Primary and auxiliary ranking for thin-slice CT series
 - Output directory naming
 - Helper functions for parsing DICOM text fields
@@ -230,7 +270,7 @@ Current test coverage includes:
 Good fit for:
 
 - Cleaning up mixed hospital DICOM export directories
-- Preparing cleaner input data for `3D Slicer`, `Weasis`, `Horos`, and similar tools
+- Preparing cleaner input data for [3D Slicer](https://github.com/Slicer/Slicer), `Weasis`, `Horos`, and similar tools
 - Extracting the actual reconstruction-ready thin-slice CT series from disc exports that also include viewers and reports
 
 Not intended for:
