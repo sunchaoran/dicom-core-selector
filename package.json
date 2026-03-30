@@ -59,6 +59,7 @@
     "drc:inspect": "node ./bin/observed-drc.js inspect",
     "drc:unpack": "node ./bin/observed-drc.js unpack",
     "drc:pack": "node ./bin/observed-drc.js pack",
+    "drc:replace-dicom": "node ./bin/observed-drc.js replace-dicom",
     "test": "node --test"
   }
 }

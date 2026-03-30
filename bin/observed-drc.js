@@ -2,7 +2,13 @@
 "use strict";
 
 const path = require("path");
-const { buildObservedStructureReport, packObservedDrc, parseObservedDrc, unpackObservedDrc } = require("../src/drc/observed-format");
+const {
+  buildObservedStructureReport,
+  packObservedDrc,
+  parseObservedDrc,
+  replaceObservedDrcDicom,
+  unpackObservedDrc,
+} = require("../src/drc/observed-format");
 
 function main(argv) {
   const [command, ...rest] = argv;
@@ -51,11 +57,47 @@ function main(argv) {
     return;
   }
 
+  if (command === "replace-dicom") {
+    if (!options.template || !options["dicom-src"] || !options.dst) {
+      throw new Error(
+        "Usage: observed-drc.js replace-dicom --template <unpacked-template-dir> --dicom-src <directory> --dst <directory> [--selection-mode exact|truncate] [--start <n>] [--project-name <name>] [--out <file.drc>]"
+      );
+    }
+
+    const replacement = replaceObservedDrcDicom({
+      template: options.template,
+      dicomSrc: options["dicom-src"],
+      dst: options.dst,
+      selectionMode: options["selection-mode"] || "truncate",
+      startIndex: options.start ? parseIntegerOption(options.start, "--start") : 0,
+      projectName: options["project-name"] || "",
+    });
+
+    let outputLine = `Prepared candidate template at ${path.resolve(replacement.root)} using ${replacement.selectedDicomCount}/${replacement.sourceDicomCount} source DICOM files`;
+    if (replacement.truncated) {
+      outputLine += " (truncated)";
+    }
+    process.stdout.write(`${outputLine}\n`);
+    process.stdout.write(`Selection report: ${path.resolve(replacement.reportPath)}\n`);
+
+    if (options.out) {
+      const packed = packObservedDrc({
+        src: replacement.root,
+        out: options.out,
+      });
+      process.stdout.write(
+        `Packed candidate into ${path.resolve(packed.outputPath)} (${packed.byteLength} bytes)\n`
+      );
+    }
+    return;
+  }
+
   throw new Error(
     "Usage:\n" +
       "  observed-drc.js unpack --src <file.drc> --dst <directory>\n" +
       "  observed-drc.js pack --src <directory> --out <file.drc>\n" +
-      "  observed-drc.js inspect --src <file.drc> [--out <report.json>]\n"
+      "  observed-drc.js inspect --src <file.drc> [--out <report.json>]\n" +
+      "  observed-drc.js replace-dicom --template <unpacked-template-dir> --dicom-src <directory> --dst <directory> [--selection-mode exact|truncate] [--start <n>] [--project-name <name>] [--out <file.drc>]\n"
   );
 }
 
@@ -75,6 +117,14 @@ function parseOptions(argv) {
     index += 1;
   }
   return options;
+}
+
+function parseIntegerOption(value, label) {
+  const parsed = Number.parseInt(value, 10);
+  if (!Number.isFinite(parsed)) {
+    throw new Error(`Expected an integer for ${label}, received ${value}.`);
+  }
+  return parsed;
 }
 
 function renderSummary(report) {

@@ -2,6 +2,7 @@
 
 const fs = require("fs");
 const path = require("path");
+const { parseZ, safeInt, trimBinary, trimBinaryString } = require("../utils/values");
 
 const HEADER_SIZE = 0x1024;
 const FOOTER_RECORD_SIZE = 36;
@@ -11,6 +12,31 @@ const FOOTER_ROOT_PREFIX_SIZE = 10;
 const XML_DECL = Buffer.from('<?xml version="1.0" encoding="UTF-8"?>');
 const PLY_MAGIC = Buffer.from("ply\nformat binary_little_endian 1.0\n");
 const DICM_MAGIC = Buffer.from("DICM");
+const DICOM_LONG_VR = new Set(["OB", "OD", "OF", "OL", "OW", "SQ", "UC", "UR", "UT", "UN"]);
+const DEFAULT_TRANSFER_SYNTAX = "1.2.840.10008.1.2.1";
+const DEFAULT_SOP_CLASS_UID = "1.2.840.10008.5.1.4.1.1.2";
+const SOURCE_DICOM_TAGS = {
+  "0008,0016": "sopClassUID",
+  "0008,0018": "sopInstanceUID",
+  "0008,0020": "studyDate",
+  "0008,0021": "seriesDate",
+  "0008,0023": "contentDate",
+  "0008,0030": "studyTime",
+  "0008,0031": "seriesTime",
+  "0008,0033": "contentTime",
+  "0008,0060": "modality",
+  "0008,1030": "studyDescription",
+  "0008,103E": "seriesDescription",
+  "0010,0010": "patientName",
+  "0010,0020": "patientId",
+  "0010,0030": "patientBirthDate",
+  "0010,0040": "patientSex",
+  "0020,000D": "studyInstanceUID",
+  "0020,000E": "seriesInstanceUID",
+  "0020,0011": "seriesNumber",
+  "0020,0013": "instanceNumber",
+  "0020,0032": "imagePositionPatient",
+};
 
 function findAll(buffer, needle, start = 0, end = buffer.length) {
   const hits = [];
@@ -363,6 +389,420 @@ function parseObservedDrc(srcPath) {
   };
 }
 
+function scanFilesRecursively(root) {
+  const queue = [path.resolve(root)];
+  const files = [];
+  while (queue.length > 0) {
+    const current = queue.pop();
+    const entries = fs.readdirSync(current, { withFileTypes: true });
+    for (const entry of entries) {
+      const targetPath = path.join(current, entry.name);
+      if (entry.isDirectory()) {
+        queue.push(targetPath);
+        continue;
+      }
+      if (entry.isFile()) {
+        files.push(targetPath);
+      }
+    }
+  }
+  return files.sort((left, right) => left.localeCompare(right));
+}
+
+function readObservedSourceDicom(filePath) {
+  const data = fs.readFileSync(filePath);
+  if (data.length < 132 || data.toString("ascii", 128, 132) !== "DICM") {
+    return null;
+  }
+
+  const record = {
+    path: filePath,
+    transferSyntax: DEFAULT_TRANSFER_SYNTAX,
+    modality: "",
+    studyDescription: "",
+    seriesDescription: "",
+    patientName: "",
+    patientId: "",
+    patientSex: "",
+    patientBirthDate: "",
+    studyInstanceUID: "",
+    seriesInstanceUID: "",
+    seriesNumber: "",
+    instanceNumber: "",
+    imagePositionPatient: "",
+    studyDate: "",
+    studyTime: "",
+    seriesDate: "",
+    seriesTime: "",
+    contentDate: "",
+    contentTime: "",
+    sopClassUID: "",
+    sopInstanceUID: "",
+  };
+
+  let offset = 132;
+  while (offset + 8 <= data.length) {
+    const group = data.readUInt16LE(offset);
+    const element = data.readUInt16LE(offset + 2);
+    if (group !== 0x0002) {
+      break;
+    }
+
+    const vr = data.toString("ascii", offset + 4, offset + 6);
+    const { length, valueStart, nextOffset } = readDicomExplicitLength(data, offset, vr, true);
+    if (group === 0x0002 && element === 0x0010) {
+      record.transferSyntax = trimBinaryString(data.subarray(valueStart, valueStart + length));
+    }
+    offset = nextOffset;
+  }
+
+  const explicit = record.transferSyntax !== "1.2.840.10008.1.2";
+  const littleEndian = record.transferSyntax !== "1.2.840.10008.1.2.2";
+
+  while (offset + 8 <= data.length) {
+    const group = readDicomUInt16(data, offset, littleEndian);
+    const element = readDicomUInt16(data, offset + 2, littleEndian);
+    const tagKey = formatDicomTag(group, element);
+
+    let vr = "";
+    let length;
+    let valueStart;
+
+    if (explicit) {
+      vr = data.toString("ascii", offset + 4, offset + 6);
+      ({ length, valueStart, nextOffset: offset } = readDicomExplicitLength(data, offset, vr, littleEndian));
+    } else {
+      length = readDicomUInt32(data, offset + 4, littleEndian);
+      valueStart = offset + 8;
+      offset = valueStart + length;
+    }
+
+    if (group === 0x7fe0 && element === 0x0010) {
+      break;
+    }
+
+    const fieldName = SOURCE_DICOM_TAGS[tagKey];
+    if (!fieldName) {
+      continue;
+    }
+
+    const rawValue = data.subarray(valueStart, valueStart + length);
+    record[fieldName] = decodeObservedDicomValue(vr, rawValue, littleEndian);
+  }
+
+  return record;
+}
+
+function readDicomExplicitLength(buffer, offset, vr, littleEndian) {
+  if (DICOM_LONG_VR.has(vr)) {
+    const length = readDicomUInt32(buffer, offset + 8, littleEndian);
+    const valueStart = offset + 12;
+    return { length, valueStart, nextOffset: valueStart + length };
+  }
+
+  const length = readDicomUInt16(buffer, offset + 6, littleEndian);
+  const valueStart = offset + 8;
+  return { length, valueStart, nextOffset: valueStart + length };
+}
+
+function decodeObservedDicomValue(vr, rawValue, littleEndian) {
+  const payload = trimBinary(rawValue);
+  if (payload.length === 0) {
+    return "";
+  }
+  if (vr === "US" && payload.length >= 2) {
+    return littleEndian ? String(payload.readUInt16LE(0)) : String(payload.readUInt16BE(0));
+  }
+  if (vr === "UL" && payload.length >= 4) {
+    return littleEndian ? String(payload.readUInt32LE(0)) : String(payload.readUInt32BE(0));
+  }
+  return trimBinaryString(payload);
+}
+
+function readDicomUInt16(buffer, offset, littleEndian) {
+  return littleEndian ? buffer.readUInt16LE(offset) : buffer.readUInt16BE(offset);
+}
+
+function readDicomUInt32(buffer, offset, littleEndian) {
+  return littleEndian ? buffer.readUInt32LE(offset) : buffer.readUInt32BE(offset);
+}
+
+function formatDicomTag(group, element) {
+  return `${group.toString(16).padStart(4, "0")},${element.toString(16).padStart(4, "0")}`.toUpperCase();
+}
+
+function listSortedSourceDicomRecords(dicomSrc) {
+  const records = [];
+  for (const filePath of scanFilesRecursively(dicomSrc)) {
+    const record = readObservedSourceDicom(filePath);
+    if (record) {
+      records.push(record);
+    }
+  }
+
+  records.sort((left, right) => {
+    const instanceOrder = safeInt(left.instanceNumber) - safeInt(right.instanceNumber);
+    if (instanceOrder !== 0) {
+      return instanceOrder;
+    }
+
+    const leftZ = parseZ(left.imagePositionPatient);
+    const rightZ = parseZ(right.imagePositionPatient);
+    if (leftZ !== null || rightZ !== null) {
+      const safeLeftZ = leftZ ?? Number.POSITIVE_INFINITY;
+      const safeRightZ = rightZ ?? Number.POSITIVE_INFINITY;
+      if (safeLeftZ !== safeRightZ) {
+        return safeLeftZ - safeRightZ;
+      }
+    }
+
+    return path.basename(left.path).localeCompare(path.basename(right.path));
+  });
+
+  return records;
+}
+
+function selectSourceDicomRecords(records, expectedCount, selectionMode, startIndex) {
+  if (selectionMode === "exact") {
+    if (records.length !== expectedCount) {
+      throw new Error(`Expected exactly ${expectedCount} source DICOM files, found ${records.length}.`);
+    }
+    if (startIndex !== 0) {
+      throw new Error("--start is only supported when selection mode is truncate.");
+    }
+    return records;
+  }
+
+  if (selectionMode !== "truncate") {
+    throw new Error(`Unsupported selection mode: ${selectionMode}`);
+  }
+
+  if (startIndex < 0) {
+    throw new Error("startIndex must be >= 0.");
+  }
+
+  if (records.length < startIndex + expectedCount) {
+    throw new Error(
+      `Need at least ${startIndex + expectedCount} source DICOM files for truncate mode, found ${records.length}.`
+    );
+  }
+
+  return records.slice(startIndex, startIndex + expectedCount);
+}
+
+function readTemplateDicomDefaults(xmlText) {
+  return {
+    fullName: extractXmlValue(xmlText, "FullName"),
+    patientId: extractXmlValue(xmlText, "PID"),
+    patientSex: extractXmlValue(xmlText, "Sex"),
+    patientBirthDate: extractXmlValue(xmlText, "Birthday"),
+    studyUid: extractXmlAttribute(xmlText, "Study", "UID"),
+    studyDate: extractXmlValue(xmlText, "Date"),
+    studyTime: extractXmlValue(xmlText, "Time"),
+    studyDescription: extractXmlValue(xmlText, "Description"),
+    seriesUid: extractXmlAttribute(xmlText, "Series", "UID"),
+    seriesDescription: extractSeriesDescription(xmlText),
+    modality: extractXmlValue(xmlText, "Modality"),
+  };
+}
+
+function extractXmlValue(xmlText, tagName) {
+  const match = xmlText.match(new RegExp(`<${tagName}>([\\s\\S]*?)</${tagName}>`));
+  return match ? match[1].trim() : "";
+}
+
+function extractXmlAttribute(xmlText, tagName, attributeName) {
+  const match = xmlText.match(new RegExp(`<${tagName}[^>]*${attributeName}="([^"]+)"`));
+  return match ? match[1] : "";
+}
+
+function extractSeriesDescription(xmlText) {
+  const seriesMatch = xmlText.match(/<Series\b[\s\S]*?<Description>([\s\S]*?)<\/Description>/);
+  return seriesMatch ? seriesMatch[1].trim() : "";
+}
+
+function escapeXmlText(value) {
+  return String(value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
+function formatPersonName(value) {
+  return String(value || "")
+    .replace(/\^+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function buildObservedDicomInfoXml({ templateDicomXml, templateDicomPaths, selectedRecords }) {
+  const defaults = readTemplateDicomDefaults(templateDicomXml);
+  const first = selectedRecords[0] ?? {};
+  const studyUid = first.studyInstanceUID || defaults.studyUid || "";
+  const seriesUid = defaults.seriesUid || path.posix.dirname(templateDicomPaths[0]) || "";
+  const fullName = formatPersonName(first.patientName) || defaults.fullName;
+  const patientId = first.patientId || defaults.patientId;
+  const patientSex = first.patientSex || defaults.patientSex;
+  const patientBirthDate = first.patientBirthDate || defaults.patientBirthDate;
+  const studyDate = first.studyDate || defaults.studyDate;
+  const studyTime = first.studyTime || defaults.studyTime;
+  const studyDescription = first.studyDescription || defaults.studyDescription;
+  const seriesDescription = first.seriesNumber || defaults.seriesDescription || first.seriesDescription || "";
+  const seriesDate = first.seriesDate || first.studyDate || studyDate;
+  const seriesTime = first.seriesTime || first.studyTime || studyTime;
+  const modality = first.modality || defaults.modality || "CT";
+
+  const lines = [];
+  lines.push('<?xml version="1.0" encoding="UTF-8"?>');
+  lines.push("<DicomInfo>");
+  lines.push("  <PatientInfo>");
+  lines.push(`    <FullName>${escapeXmlText(fullName)}</FullName>`);
+  lines.push(`    <PID>${escapeXmlText(patientId)}</PID>`);
+  lines.push(`    <Sex>${escapeXmlText(patientSex)}</Sex>`);
+  lines.push(`    <Birthday>${escapeXmlText(patientBirthDate)}</Birthday>`);
+  lines.push(`    <Study UID="${escapeXmlText(studyUid)}">`);
+  lines.push(`      <Date>${escapeXmlText(studyDate)}</Date>`);
+  lines.push(`      <Time>${escapeXmlText(studyTime)}</Time>`);
+  lines.push(`      <Description>${escapeXmlText(studyDescription)}</Description>`);
+  lines.push(`      <Series UID="${escapeXmlText(seriesUid)}">`);
+  lines.push(`        <Description>${escapeXmlText(seriesDescription)}</Description>`);
+  lines.push(`        <Date>${escapeXmlText(seriesDate)}</Date>`);
+  lines.push(`        <Time>${escapeXmlText(seriesTime)}</Time>`);
+  lines.push(`        <Modality>${escapeXmlText(modality)}</Modality>`);
+
+  for (let index = 0; index < templateDicomPaths.length; index += 1) {
+    const templateDicomPath = templateDicomPaths[index];
+    const record = selectedRecords[index];
+    const imageUid = path.posix.basename(templateDicomPath, ".dcm");
+    const imageDate = record.contentDate || record.seriesDate || record.studyDate || seriesDate;
+    const imageTime = record.contentTime || record.seriesTime || record.studyTime || seriesTime;
+    const imageNumber = record.instanceNumber || String(index + 1);
+
+    lines.push(`        <Image UID="${escapeXmlText(imageUid)}">`);
+    lines.push(`          <Path>/${escapeXmlText(templateDicomPath)}</Path>`);
+    lines.push(`          <SopClassUID>${escapeXmlText(record.sopClassUID || DEFAULT_SOP_CLASS_UID)}</SopClassUID>`);
+    lines.push(`          <TransferSyntax>${escapeXmlText(record.transferSyntax || DEFAULT_TRANSFER_SYNTAX)}</TransferSyntax>`);
+    lines.push(`          <ImageDate>${escapeXmlText(imageDate)}</ImageDate>`);
+    lines.push(`          <ImageTime>${escapeXmlText(imageTime)}</ImageTime>`);
+    lines.push(`          <ImageNumber>${escapeXmlText(imageNumber)}</ImageNumber>`);
+    lines.push("        </Image>");
+  }
+
+  lines.push("      </Series>");
+  lines.push("    </Study>");
+  lines.push("  </PatientInfo>");
+  lines.push("</DicomInfo>");
+  return Buffer.from(`${lines.join("\n")}\n`, "utf8");
+}
+
+function updateObservedProjectName(projectXmlBuffer, projectName) {
+  if (!projectName) {
+    return projectXmlBuffer;
+  }
+
+  const text = projectXmlBuffer.toString("utf8");
+  const updated = text.replace(/<project name="[^"]+"/, `<project name="${escapeXmlText(projectName)}"`);
+  return Buffer.from(updated, "utf8");
+}
+
+function replaceObservedDrcDicom({
+  template,
+  dicomSrc,
+  dst,
+  selectionMode = "truncate",
+  startIndex = 0,
+  projectName = "",
+}) {
+  const templateRoot = path.resolve(template);
+  const dstRoot = path.resolve(dst);
+  if (fs.existsSync(dstRoot)) {
+    throw new Error(`Destination already exists: ${dstRoot}`);
+  }
+
+  const manifestPath = path.join(templateRoot, "_drc", "manifest.json");
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+  if (manifest.format !== "vitaworks-observed-v1") {
+    throw new Error(`Unsupported manifest format: ${manifest.format}`);
+  }
+
+  const templateDicomEntries = manifest.files.filter((entry) => entry.type === "dcm");
+  const dicomInfoEntry = manifest.files.find((entry) => entry.type === "dicomInfoXml");
+  const projectXmlEntry = manifest.files.find((entry) => entry.type === "projectXml");
+  if (templateDicomEntries.length === 0 || !dicomInfoEntry || !projectXmlEntry) {
+    throw new Error("Observed template is missing required DICOM XML or DICOM payload entries.");
+  }
+
+  const sourceRecords = listSortedSourceDicomRecords(dicomSrc);
+  if (sourceRecords.length === 0) {
+    throw new Error(`No DICOM Part 10 files found under ${path.resolve(dicomSrc)}.`);
+  }
+
+  const selectedRecords = selectSourceDicomRecords(
+    sourceRecords,
+    templateDicomEntries.length,
+    selectionMode,
+    startIndex
+  );
+
+  fs.cpSync(templateRoot, dstRoot, {
+    recursive: true,
+    force: false,
+    errorOnExist: true,
+  });
+
+  for (let index = 0; index < templateDicomEntries.length; index += 1) {
+    fs.copyFileSync(
+      selectedRecords[index].path,
+      path.join(dstRoot, templateDicomEntries[index].path)
+    );
+  }
+
+  const templateDicomXml = fs.readFileSync(path.join(templateRoot, dicomInfoEntry.path), "utf8");
+  const rebuiltDicomXml = buildObservedDicomInfoXml({
+    templateDicomXml,
+    templateDicomPaths: templateDicomEntries.map((entry) => entry.path),
+    selectedRecords,
+  });
+  fs.writeFileSync(path.join(dstRoot, dicomInfoEntry.path), rebuiltDicomXml);
+
+  if (projectName) {
+    const projectXmlPath = path.join(dstRoot, projectXmlEntry.path);
+    const updatedProjectXml = updateObservedProjectName(fs.readFileSync(projectXmlPath), projectName);
+    fs.writeFileSync(projectXmlPath, updatedProjectXml);
+  }
+
+  const selectionReport = {
+    format: "vitaworks-observed-replace-dicom-v1",
+    templateRoot,
+    dicomSourceRoot: path.resolve(dicomSrc),
+    selectionMode,
+    startIndex,
+    templateDicomCount: templateDicomEntries.length,
+    availableSourceDicomCount: sourceRecords.length,
+    selectedSourceFiles: selectedRecords.map((record, index) => ({
+      slot: index,
+      sourcePath: record.path,
+      templatePath: templateDicomEntries[index].path,
+      instanceNumber: record.instanceNumber,
+      imagePositionPatient: record.imagePositionPatient,
+      seriesInstanceUID: record.seriesInstanceUID,
+    })),
+  };
+  const reportPath = path.join(dstRoot, "_drc", "candidate-dicom-replacement.json");
+  fs.writeFileSync(reportPath, Buffer.from(`${JSON.stringify(selectionReport, null, 2)}\n`, "utf8"));
+
+  return {
+    root: dstRoot,
+    reportPath,
+    sourceDicomCount: sourceRecords.length,
+    selectedDicomCount: selectedRecords.length,
+    templateDicomCount: templateDicomEntries.length,
+    truncated: selectionMode === "truncate" && sourceRecords.length !== selectedRecords.length,
+  };
+}
+
 function buildObservedChunkPaths({ topProject, segmentationProject, dicomInfo }) {
   const topProjectText = topProject.toString("utf8").trim();
   const segmentationProjectText = segmentationProject.toString("utf8").trim();
@@ -551,10 +991,12 @@ module.exports = {
   SEPARATOR_SIZE,
   buildObservedStructureReport,
   buildObservedChunkPaths,
+  buildObservedDicomInfoXml,
   packObservedDrc,
   parseObservedDrc,
   parseObservedFooterNameEntries,
   parseObservedFooterRecordEntries,
   parseObservedFooterStructure,
+  replaceObservedDrcDicom,
   unpackObservedDrc,
 };
