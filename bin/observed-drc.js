@@ -2,6 +2,7 @@
 "use strict";
 
 const path = require("path");
+const { createObservedDrcFromOutput } = require("../src/drc/from-output");
 const {
   buildObservedStructureReport,
   packObservedDrc,
@@ -9,6 +10,13 @@ const {
   replaceObservedDrcDicom,
   unpackObservedDrc,
 } = require("../src/drc/observed-format");
+
+const DEFAULT_REPO_ROOT = path.resolve(__dirname, "..");
+const DEFAULT_OUTPUT_ROOT = path.join(DEFAULT_REPO_ROOT, "output");
+// This points at the currently observed unpacked VitaWorks sample used as the
+// working template for candidate generation. It is a convenience default, not
+// evidence that tmp_extract/node_unpack_v3 is a portable or canonical template.
+const DEFAULT_TEMPLATE_ROOT = path.join(DEFAULT_REPO_ROOT, "tmp_extract", "node_unpack_v3");
 
 function main(argv) {
   const [command, ...rest] = argv;
@@ -92,12 +100,35 @@ function main(argv) {
     return;
   }
 
+  if (command === "from-output") {
+    const result = createObservedDrcFromOutput({
+      outputRoot: options["output-root"] || DEFAULT_OUTPUT_ROOT,
+      template: options.template || DEFAULT_TEMPLATE_ROOT,
+      role: options.role || "primary",
+      seriesNumber: options["series-number"] || "",
+      seriesFolder: options["series-folder"] || "",
+      selectionMode: options["selection-mode"] || "truncate",
+      startIndex: options.start ? parseIntegerOption(options.start, "--start") : 0,
+      dst: options.dst || "",
+      out: options.out || "",
+      projectName: options["project-name"] || "",
+    });
+
+    process.stdout.write(`Summary: ${result.summaryPath}\n`);
+    process.stdout.write(`Selected retained series: ${result.selectedFolder}\n`);
+    process.stdout.write(`Source DICOM directory: ${result.dicomSrc}\n`);
+    process.stdout.write(`Candidate unpack directory: ${path.resolve(result.replacement.root)}\n`);
+    process.stdout.write(`Candidate DRC: ${path.resolve(result.packed.outputPath)} (${result.packed.byteLength} bytes)\n`);
+    return;
+  }
+
   throw new Error(
     "Usage:\n" +
       "  observed-drc.js unpack --src <file.drc> --dst <directory>\n" +
       "  observed-drc.js pack --src <directory> --out <file.drc>\n" +
       "  observed-drc.js inspect --src <file.drc> [--out <report.json>]\n" +
-      "  observed-drc.js replace-dicom --template <unpacked-template-dir> --dicom-src <directory> --dst <directory> [--selection-mode exact|truncate] [--start <n>] [--project-name <name>] [--out <file.drc>]\n"
+      "  observed-drc.js replace-dicom --template <unpacked-template-dir> --dicom-src <directory> --dst <directory> [--selection-mode exact|truncate] [--start <n>] [--project-name <name>] [--out <file.drc>]\n" +
+      "  observed-drc.js from-output [--output-root <directory>] [--template <unpacked-template-dir>] [--role primary|auxiliary] [--series-number <n>] [--series-folder <name>] [--selection-mode exact|truncate] [--start <n>] [--dst <directory>] [--out <file.drc>] [--project-name <name>]\n"
   );
 }
 
