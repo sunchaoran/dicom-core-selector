@@ -4,9 +4,13 @@ const fs = require("fs");
 const path = require("path");
 const { parseZ, safeInt, trimBinary, trimBinaryString } = require("../utils/values");
 
+// Everything in this module is derived from one observed VitaWorks sample.
+// Treat these constants as "currently observed layout", not as a guaranteed spec.
 const HEADER_SIZE = 0x1024;
 const FOOTER_RECORD_SIZE = 36;
 const SEPARATOR_SIZE = 16;
+// footer.logical_offset points to payload_start - 0x1010 in the observed sample.
+// This is not the same thing as HEADER_SIZE and should not be "simplified".
 const LOGICAL_OFFSET_BASE = 0x1010;
 const FOOTER_ROOT_PREFIX_SIZE = 10;
 const XML_DECL = Buffer.from('<?xml version="1.0" encoding="UTF-8"?>');
@@ -162,6 +166,8 @@ function parseObservedFooterNameEntries(footer, options = {}) {
     }
 
     entries.push(candidate);
+    // Name entries are decoded heuristically from a raw byte range. We skip any
+    // overlapping candidate once a higher-confidence entry has been accepted.
     nextAllowedOffset = candidate.offset + 6 + candidate.nameByteLength;
   }
 
@@ -287,6 +293,9 @@ function parseObservedDrc(srcPath) {
   const dicomRegionStart = firstDicm - 128;
   const header = Buffer.from(buffer.subarray(0, HEADER_SIZE));
 
+  // The current parser assumes the known chunk order from the observed sample:
+  // project.xml -> segmentation project.xml -> mesh.ply* -> DICOM* -> DICOM.xml -> footer.
+  // If VitaWorks emits a different order in another build, parsing should fail loudly.
   const topProject = readXmlChunk(buffer, xmlStarts[0], "</project>");
   const segmentationProject = readXmlChunk(buffer, xmlStarts[1], "</project>");
   const dicomInfo = readXmlChunk(buffer, xmlStarts[2], "</DicomInfo>");
@@ -540,6 +549,9 @@ function listSortedSourceDicomRecords(dicomSrc) {
     }
   }
 
+  // This ordering is only a best-effort replacement heuristic.
+  // We sort by InstanceNumber first because the observed template's DICOM.xml uses
+  // ImageNumber in scan order, but we have not yet proven VitaWorks' true rule.
   records.sort((left, right) => {
     const instanceOrder = safeInt(left.instanceNumber) - safeInt(right.instanceNumber);
     if (instanceOrder !== 0) {
@@ -641,6 +653,8 @@ function buildObservedDicomInfoXml({ templateDicomXml, templateDicomPaths, selec
   const defaults = readTemplateDicomDefaults(templateDicomXml);
   const first = selectedRecords[0] ?? {};
   const studyUid = first.studyInstanceUID || defaults.studyUid || "";
+  // Keep the template series UID and internal path tree for now. Footer name ids,
+  // record ordering, and segmentation references are still tied to the template.
   const seriesUid = defaults.seriesUid || path.posix.dirname(templateDicomPaths[0]) || "";
   const fullName = formatPersonName(first.patientName) || defaults.fullName;
   const patientId = first.patientId || defaults.patientId;
@@ -649,6 +663,9 @@ function buildObservedDicomInfoXml({ templateDicomXml, templateDicomPaths, selec
   const studyDate = first.studyDate || defaults.studyDate;
   const studyTime = first.studyTime || defaults.studyTime;
   const studyDescription = first.studyDescription || defaults.studyDescription;
+  // The observed sample stores a numeric-looking <Series><Description> rather than
+  // a human-readable CT series description, so we currently prefer SeriesNumber.
+  // This is an implementation guess, not a confirmed VitaWorks rule.
   const seriesDescription = first.seriesNumber || defaults.seriesDescription || first.seriesDescription || "";
   const seriesDate = first.seriesDate || first.studyDate || studyDate;
   const seriesTime = first.seriesTime || first.studyTime || studyTime;
@@ -746,6 +763,9 @@ function replaceObservedDrcDicom({
     startIndex
   );
 
+  // This command intentionally does not touch footer name entries, record counts,
+  // segmentation XML, or mesh payloads. The output is a "candidate DRC" meant for
+  // VitaWorks probing, not a claim of full format generalization.
   fs.cpSync(templateRoot, dstRoot, {
     recursive: true,
     force: false,
@@ -817,6 +837,8 @@ function buildObservedChunkPaths({ topProject, segmentationProject, dicomInfo })
   const segmentationRoot = path.posix.dirname(segmentationProjectPath);
 
   const meshPaths = [];
+  // Mesh paths are sourced from the top-level project XML because footer names are
+  // not yet decoded well enough to rebuild the directory tree from footer alone.
   const segmentationRegex =
     /<segmentation path="([^"]+)">[\s\S]*?<mesh file="([^"]+)">/g;
   let segmentationHit = segmentationRegex.exec(segmentationProjectText);
@@ -857,6 +879,9 @@ function findFooterRecordOffset(footer, storedOffset, storedSize) {
     if (
       recordStart >= 0 &&
       recordStart + FOOTER_RECORD_SIZE <= footer.length &&
+      // The extra zero checks here are part of the observed 36-byte record shape.
+      // They intentionally constrain matching so we do not accidentally lock onto a
+      // random 8-byte payload that happens to equal storedOffset.
       footer.subarray(hit + 8, hit + 16).equals(sizeBytes) &&
       footer.subarray(hit + 16, hit + 24).equals(Buffer.alloc(8)) &&
       footer.subarray(hit + 24, hit + 28).equals(Buffer.alloc(4))
@@ -946,6 +971,8 @@ function packObservedDrc({ src, out }) {
   let cursor = header.length;
   for (let index = 0; index < files.length; index += 1) {
     const file = files[index];
+    // Recompute logical offsets from physical layout on every pack. This keeps the
+    // footer record table in sync even when XML or DICOM payload sizes change.
     const logicalOffset = cursor - LOGICAL_OFFSET_BASE;
     const recordOffset = file.footerRecordOffset;
 
