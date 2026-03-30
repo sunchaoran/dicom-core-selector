@@ -32,3 +32,38 @@ test("parseArgs returns help mode", () => {
 
   assert.equal(parsed.help, true);
 });
+
+test("parseArgs reads exclude keyword lists until the next flag", () => {
+  const parsed = parseArgs([
+    "--src",
+    "input",
+    "--dst",
+    "output",
+    "--exclude-keywords",
+    "topogram",
+    "dose report",
+    "--overwrite",
+  ]);
+
+  assert.deepEqual(parsed.args.excludeKeywords, ["topogram", "dose report"]);
+  assert.equal(parsed.args.overwrite, true);
+});
+
+test("parseArgs rejects invalid numeric values", () => {
+  assert.throws(
+    () =>
+      parseArgs([
+        "--src",
+        "input",
+        "--dst",
+        "output",
+        "--max-slice-thickness-mm",
+        "not-a-number",
+      ]),
+    /Invalid value for --max-slice-thickness-mm/
+  );
+});
+
+test("parseArgs rejects missing required flag values", () => {
+  assert.throws(() => parseArgs(["--src", "--dst", "output"]), /Missing value for --src/);
+});
