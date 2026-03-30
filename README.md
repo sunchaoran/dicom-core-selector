@@ -210,6 +210,19 @@ pnpm run drc:from-output -- --mode template-pixels
 - 输出一个更接近 VitaWorks 当前校验约束的实验性候选 `.drc`
 - 适合在 `replace-dicom` 型候选打不开时继续探测格式边界
 
+如果你已经确认这条路径能打开，但软件里仍显示模板里的日期，可以继续试：
+
+```bash
+pnpm run drc:from-output -- --mode template-pixels --refresh-dates
+```
+
+这条命令会额外：
+
+- 原地刷新模板 `project.xml` 里的项目日期
+- 原地刷新 `DICOM/DICOM.xml` 里的 `Study/Series/Image` 日期时间
+- 原地刷新每张模板 DICOM 里的 `StudyDate/SeriesDate/ContentDate` 和对应时间 tag
+- 仍然避免改变任何模板 DICOM slot 的字节长度
+
 ## 命令行参数
 
 - `--src`

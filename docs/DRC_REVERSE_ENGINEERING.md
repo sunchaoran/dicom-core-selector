@@ -123,7 +123,7 @@
 - `node ./bin/observed-drc.js pack --src <dir> --out <file.drc>`
 - `node ./bin/observed-drc.js inspect --src <file.drc> [--out <report.json>]`
 - `node ./bin/observed-drc.js replace-dicom --template <unpacked-template-dir> --dicom-src <dir> --dst <dir> [--selection-mode exact|truncate] [--start <n>] [--project-name <name>] [--out <file.drc>]`
-- `node ./bin/observed-drc.js replace-template-pixels --template <unpacked-template-dir> --dicom-src <dir> --dst <dir> [--selection-mode exact|truncate] [--start <n>] [--out <file.drc>]`
+- `node ./bin/observed-drc.js replace-template-pixels --template <unpacked-template-dir> --dicom-src <dir> --dst <dir> [--selection-mode exact|truncate] [--start <n>] [--refresh-dates] [--out <file.drc>]`
 
 能力边界：
 
@@ -163,6 +163,20 @@
 
 这条路径的目标不是“生成正确元数据的全新项目”，而是验证 VitaWorks 到底容忍多大范围的内容替换。
 
+这条路径现在又多了一层可选实验：
+
+1. 继续保持模板 DICOM slot 字节长度不变
+2. 只原地覆盖固定长度的日期/时间字段
+3. 覆盖范围包括：
+   - 顶层 `project.xml` 的 `date`
+   - `DICOM/DICOM.xml` 里的 `Study/Series/Image` 日期时间
+   - DICOM 内部 `0008,0020/0021/0023/0030/0031/0033`
+
+注意：
+
+- 这一步仍然只是启发式探针，不代表已经证明 VitaWorks 接受任意 XML/DICOM 元数据改写
+- 当前实现故意只碰“可以定长覆盖”的字段，避免把“语义不匹配”和“slot 长度变化”混在一起
+
 ## 2026-03-30 Validity Probes
 
 - `validity_probe_pixelflip.drc`
@@ -177,11 +191,16 @@
   - 保持模板每张 DICOM 的文件大小和整体 `.drc` 体积不变
   - 只把 `PixelData` 原地替换成源 CT 切片缩放后的像素
   - VitaWorks 可以打开
+- `template-pixels + refresh-dates`
+  - 当前代码已支持在上面这条路径基础上，再原地刷新固定长度日期字段
+  - 这一步是为了验证“软件里显示的日期仍然是模板日期”到底只是展示层问题，还是 VitaWorks 在读别的元数据源
+  - 结果仍然要以 VitaWorks 实测为准
 
 当前最强结论：
 
 - VitaWorks 并不会拒绝所有二进制修改
 - 它至少能接受“slot 大小不变的原地像素替换”
+- 当前仓库已经把“slot 大小不变的日期字段原地替换”做成独立探针，便于继续缩小显示层和语义层问题
 - 一旦某个模板 DICOM slot 增长或缩短，即使外层 `.drc` footer 偏移和 size 已同步更新，仍然可能被判成 `Invaild Project File`
 - 因此当前最可行的生成路径是：
   - `template-locked pixel replacement`
@@ -245,6 +264,8 @@
 - 验证不同 segmentation 数量时，顶层 `project.xml`、segmentation `project.xml`、footer 名称表是否同步变化
 - 找到没有 segmentation 的最小可接受 `.drc`，判断“纯 DICOM 项目包”是否存在
 - 验证 `Series UID`、文件路径、DICOM 内部 `SOP/Series UID` 之间哪些是强校验，哪些只是显示用途
+- 验证 `project.xml` 日期、`DICOM.xml` 日期、DICOM 内部日期这三层里，VitaWorks 实际显示优先读哪一层
+- 验证“固定长度日期替换”是否仍然能稳定打开，以及显示日期是否已经切换成源 CT 日期
 - 记录 `VitaWorks` 对实验候选文件的具体报错文案和触发条件
 
 建议每拿到一个新样本，都先跑：
