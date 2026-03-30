@@ -2,7 +2,32 @@
   "name": "dicom-core-selector",
   "version": "0.1.0",
   "description": "Extract reconstruction-ready thin-slice CT series from mixed DICOM exports.",
+  "keywords": [
+    "dicom",
+    "ct",
+    "medical-imaging",
+    "3d-slicer",
+    "cli"
+  ],
+  "homepage": "https://github.com/sunchaoran/dicom-core-selector#readme",
+  "bugs": {
+    "url": "https://github.com/sunchaoran/dicom-core-selector/issues"
+  },
+  "license": "MIT",
+  "author": {
+    "name": "sunchaoran",
+    "email": "mail@sunchaoran.com",
+    "url": "https://github.com/sunchaoran"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sunchaoran/dicom-core-selector.git"
+  },
   "type": "commonjs",
+  "packageManager": "pnpm@10.30.2",
+  "engines": {
+    "node": ">=20.0.0"
+  },
   "main": "./src/index.js",
   "exports": {
     ".": "./src/index.js",
@@ -15,30 +40,18 @@
   "files": [
     "bin",
     "docs",
-    "extract_core_dicom_series.js",
     "legacy",
     "src",
+    "run.js",
     "LICENSE",
     "README.md"
   ],
   "scripts": {
     "test": "node --test"
   },
-  "packageManager": "pnpm@10.30.2",
   "directories": {
     "bin": "bin",
     "doc": "docs",
     "test": "test"
-  },
-  "engines": {
-    "node": ">=20.0.0"
-  },
-  "keywords": [
-    "dicom",
-    "ct",
-    "medical-imaging",
-    "3d-slicer",
-    "cli"
-  ],
-  "license": "MIT"
+  }
 }

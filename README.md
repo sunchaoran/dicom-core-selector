@@ -54,7 +54,7 @@
 │       └── series.test.js
 ├── input/   # 本地原始光盘内容，已 git ignore
 ├── output/  # 本地派生数据，已 git ignore
-├── extract_core_dicom_series.js
+├── run.js
 ├── package.json
 └── README.md
 ```
@@ -75,8 +75,8 @@
   - 纯工具函数
 - `bin/dicom-core-selector.js`
   - CLI bin 入口
-- `extract_core_dicom_series.js`
-  - 兼容入口，保留旧脚本路径
+- `run.js`
+  - 根目录快捷入口，适合本地直接运行
 - `legacy/extract_core_dicom_series.py`
   - 本项目早期 Python 版本，保留作参考
 
@@ -94,7 +94,7 @@ node ./bin/dicom-core-selector.js \
 ### 使用兼容入口
 
 ```bash
-node ./extract_core_dicom_series.js \
+node ./run.js \
   --src input/IMAGE \
   --dst ./output \
   --dry-run
