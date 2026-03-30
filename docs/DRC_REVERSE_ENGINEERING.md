@@ -123,6 +123,7 @@
 - `node ./bin/observed-drc.js pack --src <dir> --out <file.drc>`
 - `node ./bin/observed-drc.js inspect --src <file.drc> [--out <report.json>]`
 - `node ./bin/observed-drc.js replace-dicom --template <unpacked-template-dir> --dicom-src <dir> --dst <dir> [--selection-mode exact|truncate] [--start <n>] [--project-name <name>] [--out <file.drc>]`
+- `node ./bin/observed-drc.js replace-template-pixels --template <unpacked-template-dir> --dicom-src <dir> --dst <dir> [--selection-mode exact|truncate] [--start <n>] [--out <file.drc>]`
 
 能力边界：
 
@@ -153,6 +154,38 @@
 - `--start <n>` 只在 `truncate` 模式下生效，用于决定从第几张开始截取
 - 生成结果会保留模板里的 segmentation 和 mesh，因此它们和新 CT 几乎一定不匹配
 - `DICOM/DICOM.xml` 会刷新病人/检查描述类元数据，但仍保留模板的容器内部路径和 `Series UID`
+
+另有一条更保守的路径：
+
+1. 保持模板 DICOM 的文件大小、UID、元数据布局和整体 `.drc` 结构不变
+2. 只把模板 DICOM 的 `PixelData` 原地替换为新 CT 切片缩放后的像素数据
+3. 重新打包，但不改动 `DICOM.xml` 和顶层项目语义
+
+这条路径的目标不是“生成正确元数据的全新项目”，而是验证 VitaWorks 到底容忍多大范围的内容替换。
+
+## 2026-03-30 Validity Probes
+
+- `validity_probe_pixelflip.drc`
+  - 只修改了第一张 DICOM 的一个像素字节
+  - 总文件大小不变
+  - VitaWorks 可以打开
+- `validity_probe_privtag.drc`
+  - 只给第一张 DICOM 增加了一个私有 tag，导致该 slot 增长 `32` 字节
+  - footer 里的偏移和大小已经由当前工具同步重写
+  - VitaWorks 报 `Invaild Project File`
+- `validity_probe_resampled_pixels.drc`
+  - 保持模板每张 DICOM 的文件大小和整体 `.drc` 体积不变
+  - 只把 `PixelData` 原地替换成源 CT 切片缩放后的像素
+  - VitaWorks 可以打开
+
+当前最强结论：
+
+- VitaWorks 并不会拒绝所有二进制修改
+- 它至少能接受“slot 大小不变的原地像素替换”
+- 一旦某个模板 DICOM slot 增长或缩短，即使外层 `.drc` footer 偏移和 size 已同步更新，仍然可能被判成 `Invaild Project File`
+- 因此当前最可行的生成路径是：
+  - `template-locked pixel replacement`
+  - 而不是任意 DICOM 替换
 
 这意味着：
 

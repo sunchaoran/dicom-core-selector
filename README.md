@@ -197,6 +197,19 @@ pnpm run drc:from-output
 - 输出到 `output/_drc_candidates/`
 - 如果默认目标已存在，会自动生成 `-2`、`-3` 这类编号文件，避免你手工清理
 
+### 用已有 `output/` 生成“固定 template 布局、只替换像素”的候选 `.drc`
+
+```bash
+pnpm run drc:from-output -- --mode template-pixels
+```
+
+这条命令会：
+
+- 保留观察模板里每个 DICOM slot 的文件大小和整体布局
+- 只把 `output/` 里 retained `primary` 序列的像素数据缩放后写进模板
+- 输出一个更接近 VitaWorks 当前校验约束的实验性候选 `.drc`
+- 适合在 `replace-dicom` 型候选打不开时继续探测格式边界
+
 ## 命令行参数
 
 - `--src`
@@ -247,6 +260,7 @@ pnpm run extract:auto-import:drc
 ```bash
 pnpm run drc:from-output -- --series-number 4
 pnpm run drc:from-output -- --series-folder CT_1mm_B70f_auxiliary_S4
+pnpm run drc:from-output -- --mode template-pixels
 ```
 
 常用可选参数：
