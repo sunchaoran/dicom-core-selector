@@ -15,6 +15,7 @@
   "files": [
     "bin",
     "docs",
+    "extract_core_dicom_series.js",
     "legacy",
     "src",
     "LICENSE",

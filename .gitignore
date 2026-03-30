@@ -1,13 +1,22 @@
 .DS_Store
 
-# Original medical CD contents and derived datasets
-/1/
-/肺部三维重建_核心数据/
-/肺部三维重建_核心数据_脚本版/
+# Local medical datasets
+/input/
+/output/
+/output_*/
 
 # Local package artifacts
-/dicom_tools/node_modules/
-/dicom_tools/*.tgz
+/node_modules/
+coverage/
+.nyc_output/
+tmp/
+out/
+dist/
+*.tgz
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
 
 # Common editor noise
 .idea/
