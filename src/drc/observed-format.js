@@ -876,6 +876,15 @@ function updateObservedProjectName(projectXmlBuffer, projectName) {
   return Buffer.from(updated, "utf8");
 }
 
+function stripObservedSegmentationReferences(projectXmlBuffer) {
+  const text = projectXmlBuffer.toString("utf8");
+  const eol = text.includes("\r\n") ? "\r\n" : "\n";
+  const keptLines = text
+    .split(/\r?\n/)
+    .filter((line) => !line.includes("<segmentation path=") && !line.includes("<segments_display_order "));
+  return Buffer.from(`${keptLines.join(eol)}${eol}`, "utf8");
+}
+
 function replaceObservedDrcDicom({
   template,
   dicomSrc,
@@ -883,6 +892,7 @@ function replaceObservedDrcDicom({
   selectionMode = "truncate",
   startIndex = 0,
   projectName = "",
+  stripSegmentation = false,
 }) {
   const templateRoot = path.resolve(template);
   const dstRoot = path.resolve(dst);
@@ -953,6 +963,12 @@ function replaceObservedDrcDicom({
     fs.writeFileSync(projectXmlPath, updatedProjectXml);
   }
 
+  if (stripSegmentation) {
+    const projectXmlPath = path.join(dstRoot, projectXmlEntry.path);
+    const strippedProjectXml = stripObservedSegmentationReferences(fs.readFileSync(projectXmlPath));
+    fs.writeFileSync(projectXmlPath, strippedProjectXml);
+  }
+
   const selectionReport = {
     format: "vitaworks-observed-replace-dicom-v1",
     templateRoot,
@@ -961,6 +977,7 @@ function replaceObservedDrcDicom({
     startIndex,
     templateDicomCount: templateDicomEntries.length,
     availableSourceDicomCount: sourceRecords.length,
+    stripSegmentation,
     selectedSourceFiles: selectedRecords.map((record, index) => ({
       slot: index,
       sourcePath: record.path,
@@ -1185,5 +1202,6 @@ module.exports = {
   parseObservedFooterRecordEntries,
   parseObservedFooterStructure,
   replaceObservedDrcDicom,
+  stripObservedSegmentationReferences,
   unpackObservedDrc,
 };

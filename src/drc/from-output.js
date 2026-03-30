@@ -112,6 +112,7 @@ function createObservedDrcFromOutput({
   seriesFolder = "",
   selectionMode = "truncate",
   startIndex = 0,
+  stripSegmentation = false,
   dst = "",
   out = "",
   projectName = "",
@@ -147,6 +148,7 @@ function createObservedDrcFromOutput({
     selectionMode,
     startIndex,
     projectName: resolvedProjectName,
+    stripSegmentation,
   });
   const packed = packObservedDrc({
     src: unpackDir,

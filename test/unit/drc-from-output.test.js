@@ -142,3 +142,20 @@ test("createObservedDrcFromOutput auto-numbers default outputs on repeated runs"
   assert.equal(path.basename(first.packed.outputPath), "CT_1.0mm_B30f_primary.drc");
   assert.equal(path.basename(second.packed.outputPath), "CT_1.0mm_B30f_primary-2.drc");
 });
+
+test("createObservedDrcFromOutput can strip segmentation references", (t) => {
+  const { output, template } = createWorkspace(t);
+  writeObservedTemplate(template);
+  writeOutputSummary(output);
+  writeObservedSourceDicomSeries(path.join(output, "CT_1.0mm_B30f_primary"));
+
+  const result = createObservedDrcFromOutput({
+    outputRoot: output,
+    template,
+    stripSegmentation: true,
+  });
+
+  const projectXml = fs.readFileSync(path.join(result.replacement.root, "project.xml"), "utf8");
+  assert.doesNotMatch(projectXml, /<segmentation path=/);
+  assert.doesNotMatch(projectXml, /<segments_display_order /);
+});

@@ -65,7 +65,7 @@ function main(argv) {
   if (command === "replace-dicom") {
     if (!options.template || !options["dicom-src"] || !options.dst) {
       throw new Error(
-        "Usage: observed-drc.js replace-dicom --template <unpacked-template-dir> --dicom-src <directory> --dst <directory> [--selection-mode exact|truncate] [--start <n>] [--project-name <name>] [--out <file.drc>]"
+        "Usage: observed-drc.js replace-dicom --template <unpacked-template-dir> --dicom-src <directory> --dst <directory> [--selection-mode exact|truncate] [--start <n>] [--project-name <name>] [--strip-segmentation] [--out <file.drc>]"
       );
     }
 
@@ -76,6 +76,7 @@ function main(argv) {
       selectionMode: options["selection-mode"] || "truncate",
       startIndex: options.start ? parseIntegerOption(options.start, "--start") : 0,
       projectName: options["project-name"] || "",
+      stripSegmentation: Boolean(options["strip-segmentation"]),
     });
 
     let outputLine = `Prepared candidate template at ${path.resolve(replacement.root)} using ${replacement.selectedDicomCount}/${replacement.sourceDicomCount} source DICOM files`;
@@ -109,6 +110,7 @@ function main(argv) {
       dst: options.dst || "",
       out: options.out || "",
       projectName: options["project-name"] || "",
+      stripSegmentation: Boolean(options["strip-segmentation"]),
     });
 
     process.stdout.write(`Summary: ${result.summaryPath}\n`);
@@ -124,19 +126,27 @@ function main(argv) {
       "  observed-drc.js unpack --src <file.drc> --dst <directory>\n" +
       "  observed-drc.js pack --src <directory> --out <file.drc>\n" +
       "  observed-drc.js inspect --src <file.drc> [--out <report.json>]\n" +
-      "  observed-drc.js replace-dicom --template <unpacked-template-dir> --dicom-src <directory> --dst <directory> [--selection-mode exact|truncate] [--start <n>] [--project-name <name>] [--out <file.drc>]\n" +
-      "  observed-drc.js from-output [--output-root <directory>] [--template <unpacked-template-dir>] [--role primary|auxiliary] [--series-number <n>] [--series-folder <name>] [--selection-mode exact|truncate] [--start <n>] [--dst <directory>] [--out <file.drc>] [--project-name <name>]\n"
+      "  observed-drc.js replace-dicom --template <unpacked-template-dir> --dicom-src <directory> --dst <directory> [--selection-mode exact|truncate] [--start <n>] [--project-name <name>] [--strip-segmentation] [--out <file.drc>]\n" +
+      "  observed-drc.js from-output [--output-root <directory>] [--template <unpacked-template-dir>] [--role primary|auxiliary] [--series-number <n>] [--series-folder <name>] [--selection-mode exact|truncate] [--start <n>] [--strip-segmentation] [--dst <directory>] [--out <file.drc>] [--project-name <name>]\n"
   );
 }
 
 function parseOptions(argv) {
   const options = {};
+  const booleanFlags = new Set(["strip-segmentation"]);
   for (let index = 0; index < argv.length; index += 1) {
     const token = argv[index];
+    if (token === "--") {
+      continue;
+    }
     if (!token.startsWith("--")) {
       continue;
     }
     const key = token.slice(2);
+    if (booleanFlags.has(key)) {
+      options[key] = true;
+      continue;
+    }
     const value = argv[index + 1];
     if (!value || value.startsWith("--")) {
       throw new Error(`Expected a value after ${token}`);

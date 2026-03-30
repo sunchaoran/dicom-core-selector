@@ -22,6 +22,7 @@ function executeDrcPipeline({ extractArgs, drcArgs, onProgress }) {
     seriesFolder: drcArgs.seriesFolder || "",
     selectionMode: drcArgs.selectionMode || "truncate",
     startIndex: Number.isFinite(drcArgs.startIndex) ? drcArgs.startIndex : 0,
+    stripSegmentation: Boolean(drcArgs.stripSegmentation),
     dst: drcArgs.drcUnpackDst || "",
     out: drcArgs.drcOut || "",
     projectName: drcArgs.projectName || "",
@@ -113,6 +114,7 @@ DRC options:
   --selection-mode exact|truncate
                                  Source DICOM count policy, default truncate
   --start <n>                    Start index when truncating source DICOM slices
+  --strip-segmentation           Drop top-level segmentation references for a smaller probe candidate
   --project-name <name>          Override project.xml display name
   --drc-out <file>               Explicit output .drc file path
   --drc-unpack-dst <dir>         Explicit unpack workspace path before packing

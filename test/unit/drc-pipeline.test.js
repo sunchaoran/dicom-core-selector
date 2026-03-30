@@ -38,6 +38,7 @@ test("parseDrcPipelineArgs splits extract args from drc args", () => {
     "exact",
     "--start",
     "12",
+    "--strip-segmentation",
     "--drc-out",
     "candidate.drc",
   ]);
@@ -50,6 +51,7 @@ test("parseDrcPipelineArgs splits extract args from drc args", () => {
   assert.equal(parsed.drcArgs.seriesNumber, "4");
   assert.equal(parsed.drcArgs.selectionMode, "exact");
   assert.equal(parsed.drcArgs.startIndex, 12);
+  assert.equal(parsed.drcArgs.stripSegmentation, true);
   assert.equal(parsed.drcArgs.drcOut, "candidate.drc");
 });
 
@@ -89,6 +91,7 @@ test("executeDrcPipeline extracts retained output and builds a candidate drc", (
       selectionMode: "truncate",
       startIndex: 0,
       role: "primary",
+      stripSegmentation: true,
     },
     onProgress: () => {},
   });
@@ -100,6 +103,8 @@ test("executeDrcPipeline extracts retained output and builds a candidate drc", (
     result.drcResult.packed.outputPath,
     path.join(output, "_drc_candidates", "CT_1.0mm_B30f_primary.drc")
   );
+  const projectXml = fs.readFileSync(path.join(result.drcResult.replacement.root, "project.xml"), "utf8");
+  assert.doesNotMatch(projectXml, /<segmentation path=/);
 });
 
 test("executeDrcPipeline rejects dry-run mode", () => {

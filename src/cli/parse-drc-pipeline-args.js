@@ -10,6 +10,7 @@ function parseDrcPipelineArgs(argv) {
     seriesFolder: "",
     selectionMode: "truncate",
     startIndex: 0,
+    stripSegmentation: false,
     projectName: "",
     drcOut: "",
     drcUnpackDst: "",
@@ -50,6 +51,10 @@ function parseDrcPipelineArgs(argv) {
       if (!Number.isFinite(drcArgs.startIndex)) {
         throw new Error("Invalid value for --start");
       }
+      continue;
+    }
+    if (token === "--strip-segmentation") {
+      drcArgs.stripSegmentation = true;
       continue;
     }
     if (token === "--project-name") {

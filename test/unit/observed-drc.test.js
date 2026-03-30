@@ -6,7 +6,10 @@ const os = require("os");
 const path = require("path");
 const test = require("node:test");
 
-const { replaceObservedDrcDicom } = require("../../src/drc/observed-format");
+const {
+  replaceObservedDrcDicom,
+  stripObservedSegmentationReferences,
+} = require("../../src/drc/observed-format");
 const { writeObservedSourceDicomSeries, writeObservedTemplate } = require("../../test-utils/observed-drc-fixture");
 
 function createWorkspace(t) {
@@ -144,4 +147,43 @@ test("replaceObservedDrcDicom rejects exact mode count mismatches", (t) => {
       }),
     /Expected exactly 2 source DICOM files, found 3/
   );
+});
+
+test("stripObservedSegmentationReferences removes top-level segmentation links", () => {
+  const projectXml = Buffer.from(
+    '<?xml version="1.0" encoding="UTF-8"?>\r\n' +
+      '<project name="template.drc" date="2026.03.02 15:10:04">\r\n' +
+      '  <segmentation path="segmentation/template-series/project.xml" series_uid="template-series"/>\r\n' +
+      '  <segments_display_order series_uid="template-series" number_within_series="0"/>\r\n' +
+      '  <dicom path="DICOM/DICOM.xml"/>\r\n' +
+      "</project>\r\n",
+    "utf8"
+  );
+
+  const stripped = stripObservedSegmentationReferences(projectXml).toString("utf8");
+  assert.doesNotMatch(stripped, /<segmentation path=/);
+  assert.doesNotMatch(stripped, /<segments_display_order /);
+  assert.match(stripped, /<dicom path="DICOM\/DICOM\.xml"\/>/);
+});
+
+test("replaceObservedDrcDicom can strip segmentation references from project.xml", (t) => {
+  const { template, source, candidate } = createWorkspace(t);
+  writeObservedTemplate(template);
+  writeObservedSourceDicomSeries(source);
+
+  replaceObservedDrcDicom({
+    template,
+    dicomSrc: source,
+    dst: candidate,
+    selectionMode: "truncate",
+    stripSegmentation: true,
+  });
+
+  const projectXml = fs.readFileSync(path.join(candidate, "project.xml"), "utf8");
+  assert.doesNotMatch(projectXml, /<segmentation path=/);
+  assert.doesNotMatch(projectXml, /<segments_display_order /);
+  assert.match(projectXml, /<dicom path="DICOM\/DICOM\.xml"\/>/);
+
+  const report = JSON.parse(fs.readFileSync(path.join(candidate, "_drc", "candidate-dicom-replacement.json"), "utf8"));
+  assert.equal(report.stripSegmentation, true);
 });
