@@ -1,6 +1,6 @@
 {
   "name": "dicom-core-selector",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Extract reconstruction-ready thin-slice CT series from mixed DICOM exports.",
   "keywords": [
     "dicom",
