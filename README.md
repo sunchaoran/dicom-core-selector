@@ -177,6 +177,20 @@ pnpm run extract -- \
 pnpm run extract:auto-import
 ```
 
+### 用已有 `output/` 直接生成候选 `.drc`
+
+```bash
+pnpm run drc:from-output
+```
+
+这条命令默认会：
+
+- 读取 `output/series_summary.json`
+- 自动选择 retained 里的 `primary` 序列
+- 使用当前项目里的观察模板 `tmp_extract/node_unpack_v3`
+- 输出到 `output/_drc_candidates/`
+- 如果默认目标已存在，会自动生成 `-2`、`-3` 这类编号文件，避免你手工清理
+
 ## 命令行参数
 
 - `--src`
@@ -201,6 +215,39 @@ pnpm run extract:auto-import
   - 如果显式启用了 `--auto-import`，仍然会先执行导入或复用已有导入结果
 - `--overwrite`
   - 允许写入已有目标目录
+
+## 候选 DRC 命令
+
+如果你已经用本工具把光盘数据整理到了 `output/`，可以直接生成一个实验性的 VitaWorks 候选 `.drc`：
+
+```bash
+pnpm run drc:from-output
+```
+
+也可以显式指定 retained 序列：
+
+```bash
+pnpm run drc:from-output -- --series-number 4
+pnpm run drc:from-output -- --series-folder CT_1mm_B70f_auxiliary_S4
+```
+
+常用可选参数：
+
+- `--output-root <dir>`
+  - 默认是项目根目录下的 `output/`
+- `--template <dir>`
+  - 指向已经 `unpack` 过的 `.drc` 模板目录
+- `--selection-mode exact|truncate`
+  - 默认 `truncate`
+- `--start <n>`
+  - 只在 `truncate` 模式下有意义，用于从源序列第几张开始截取
+- `--out <file.drc>`
+  - 显式指定生成的 `.drc` 文件路径
+
+注意：
+
+- 这一步生成的是“候选 `.drc`”，主要用于拿给 `VitaWorks` 试开和观察报错
+- 它会保留模板里的 segmentation 和 mesh，所以和你的新 CT 通常并不匹配
 
 ## 默认筛选逻辑
 
