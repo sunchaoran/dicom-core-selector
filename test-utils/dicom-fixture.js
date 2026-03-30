@@ -6,10 +6,21 @@ const path = require("path");
 const TRANSFER_SYNTAX_EXPLICIT_VR_LITTLE_ENDIAN = "1.2.840.10008.1.2.1";
 
 function createDicomFile(filePath, fields = {}) {
+  const metaParts = [];
+  if (fields.sopClassUID !== undefined && fields.sopClassUID !== null) {
+    metaParts.push(encodeElement(0x0002, 0x0002, "UI", fields.sopClassUID));
+  }
+  if (fields.sopInstanceUID !== undefined && fields.sopInstanceUID !== null) {
+    metaParts.push(encodeElement(0x0002, 0x0003, "UI", fields.sopInstanceUID));
+  }
+  metaParts.push(encodeElement(0x0002, 0x0010, "UI", TRANSFER_SYNTAX_EXPLICIT_VR_LITTLE_ENDIAN));
+
+  const metaLength = metaParts.reduce((total, part) => total + part.length, 0);
   const parts = [
     Buffer.alloc(128),
     Buffer.from("DICM", "ascii"),
-    encodeElement(0x0002, 0x0010, "UI", TRANSFER_SYNTAX_EXPLICIT_VR_LITTLE_ENDIAN),
+    encodeElement(0x0002, 0x0000, "UL", metaLength),
+    ...metaParts,
   ];
 
   const definitions = [

@@ -22,6 +22,60 @@ function createWorkspace(t) {
   };
 }
 
+function readSelectedDicomTags(filePath) {
+  const data = fs.readFileSync(filePath);
+  let offset = 132;
+  let transferSyntax = "1.2.840.10008.1.2.1";
+  const longVr = new Set(["OB", "OD", "OF", "OL", "OW", "SQ", "UC", "UR", "UT", "UN"]);
+  const result = {};
+
+  while (offset + 8 <= data.length) {
+    const group = data.readUInt16LE(offset);
+    const element = data.readUInt16LE(offset + 2);
+    if (group !== 0x0002) {
+      break;
+    }
+    const vr = data.toString("ascii", offset + 4, offset + 6);
+    const length = longVr.has(vr) ? data.readUInt32LE(offset + 8) : data.readUInt16LE(offset + 6);
+    const valueStart = offset + (longVr.has(vr) ? 12 : 8);
+    const tagKey = `${group.toString(16).padStart(4, "0")},${element.toString(16).padStart(4, "0")}`.toUpperCase();
+    if (tagKey === "0002,0003") {
+      result[tagKey] = trimValue(data.subarray(valueStart, valueStart + length));
+    }
+    if (group === 0x0002 && element === 0x0010) {
+      transferSyntax = trimValue(data.subarray(valueStart, valueStart + length));
+    }
+    offset = valueStart + length;
+  }
+
+  assert.equal(transferSyntax, "1.2.840.10008.1.2.1");
+  while (offset + 8 <= data.length) {
+    const group = data.readUInt16LE(offset);
+    const element = data.readUInt16LE(offset + 2);
+    if (group === 0x7fe0 && element === 0x0010) {
+      break;
+    }
+    const vr = data.toString("ascii", offset + 4, offset + 6);
+    const length = longVr.has(vr) ? data.readUInt32LE(offset + 8) : data.readUInt16LE(offset + 6);
+    const valueStart = offset + (longVr.has(vr) ? 12 : 8);
+    const tagKey = `${group.toString(16).padStart(4, "0")},${element.toString(16).padStart(4, "0")}`.toUpperCase();
+    if (["0002,0003", "0008,0018", "0020,000E"].includes(tagKey)) {
+      result[tagKey] = trimValue(data.subarray(valueStart, valueStart + length));
+    }
+    offset = valueStart + length;
+  }
+
+  return result;
+}
+
+function trimValue(buffer) {
+  let end = buffer.length;
+  while (end > 0 && (buffer[end - 1] === 0x00 || buffer[end - 1] === 0x20)) {
+    end -= 1;
+  }
+  return buffer.subarray(0, end).toString("utf8");
+}
+
 test("replaceObservedDrcDicom copies selected DICOM files and rebuilds DICOM.xml", (t) => {
   const { template, source, candidate } = createWorkspace(t);
   writeObservedTemplate(template);
@@ -43,8 +97,17 @@ test("replaceObservedDrcDicom copies selected DICOM files and rebuilds DICOM.xml
 
   const selectedSecond = fs.readFileSync(path.join(source, "b.dcm"));
   const selectedThird = fs.readFileSync(path.join(source, "c.dcm"));
-  assert.deepEqual(fs.readFileSync(path.join(candidate, "template-series", "slot1.dcm")), selectedSecond);
-  assert.deepEqual(fs.readFileSync(path.join(candidate, "template-series", "slot2.dcm")), selectedThird);
+  assert.notDeepEqual(fs.readFileSync(path.join(candidate, "template-series", "slot1.dcm")), selectedSecond);
+  assert.notDeepEqual(fs.readFileSync(path.join(candidate, "template-series", "slot2.dcm")), selectedThird);
+
+  const slot1Tags = readSelectedDicomTags(path.join(candidate, "template-series", "slot1.dcm"));
+  const slot2Tags = readSelectedDicomTags(path.join(candidate, "template-series", "slot2.dcm"));
+  assert.equal(slot1Tags["0002,0003"], "slot1");
+  assert.equal(slot1Tags["0008,0018"], "slot1");
+  assert.equal(slot1Tags["0020,000E"], "template-series");
+  assert.equal(slot2Tags["0002,0003"], "slot2");
+  assert.equal(slot2Tags["0008,0018"], "slot2");
+  assert.equal(slot2Tags["0020,000E"], "template-series");
 
   const projectXml = fs.readFileSync(path.join(candidate, "project.xml"), "utf8");
   assert.match(projectXml, /<project name="candidate-test\.drc"/);

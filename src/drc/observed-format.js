@@ -20,6 +20,8 @@ const DICOM_LONG_VR = new Set(["OB", "OD", "OF", "OL", "OW", "SQ", "UC", "UR", "
 const DEFAULT_TRANSFER_SYNTAX = "1.2.840.10008.1.2.1";
 const DEFAULT_SOP_CLASS_UID = "1.2.840.10008.5.1.4.1.1.2";
 const SOURCE_DICOM_TAGS = {
+  "0002,0000": "fileMetaGroupLength",
+  "0002,0003": "mediaStorageSopInstanceUID",
   "0008,0016": "sopClassUID",
   "0008,0018": "sopInstanceUID",
   "0008,0020": "studyDate",
@@ -502,6 +504,156 @@ function readObservedSourceDicom(filePath) {
   return record;
 }
 
+function encodeObservedDicomValue(vr, value, littleEndian) {
+  if (vr === "UL") {
+    const buffer = Buffer.alloc(4);
+    if (littleEndian) {
+      buffer.writeUInt32LE(Number(value), 0);
+    } else {
+      buffer.writeUInt32BE(Number(value), 0);
+    }
+    return buffer;
+  }
+
+  const text = String(value ?? "");
+  const buffer = Buffer.from(text, "utf8");
+  if (buffer.length % 2 === 0) {
+    return buffer;
+  }
+
+  const padByte = vr === "UI" ? 0x00 : 0x20;
+  return Buffer.concat([buffer, Buffer.from([padByte])]);
+}
+
+function buildObservedExplicitDicomElement(group, element, vr, value, littleEndian) {
+  const payload = encodeObservedDicomValue(vr, value, littleEndian);
+  if (DICOM_LONG_VR.has(vr)) {
+    const header = Buffer.alloc(12);
+    if (littleEndian) {
+      header.writeUInt16LE(group, 0);
+      header.writeUInt16LE(element, 2);
+      header.write(vr, 4, 2, "ascii");
+      header.writeUInt32LE(payload.length, 8);
+    } else {
+      header.writeUInt16BE(group, 0);
+      header.writeUInt16BE(element, 2);
+      header.write(vr, 4, 2, "ascii");
+      header.writeUInt32BE(payload.length, 8);
+    }
+    return Buffer.concat([header, payload]);
+  }
+
+  const header = Buffer.alloc(8);
+  if (littleEndian) {
+    header.writeUInt16LE(group, 0);
+    header.writeUInt16LE(element, 2);
+    header.write(vr, 4, 2, "ascii");
+    header.writeUInt16LE(payload.length, 6);
+  } else {
+    header.writeUInt16BE(group, 0);
+    header.writeUInt16BE(element, 2);
+    header.write(vr, 4, 2, "ascii");
+    header.writeUInt16BE(payload.length, 6);
+  }
+  return Buffer.concat([header, payload]);
+}
+
+function rewriteObservedDicomUids({ src, dst, seriesInstanceUID, sopInstanceUID }) {
+  const data = fs.readFileSync(src);
+  if (data.length < 132 || data.toString("ascii", 128, 132) !== "DICM") {
+    throw new Error(`Not a DICOM Part 10 file: ${src}`);
+  }
+
+  const preamble = data.subarray(0, 132);
+  let offset = 132;
+  let transferSyntax = DEFAULT_TRANSFER_SYNTAX;
+  const metaEntries = [];
+  let metaGroupLengthIndex = -1;
+
+  while (offset + 8 <= data.length) {
+    const group = data.readUInt16LE(offset);
+    const element = data.readUInt16LE(offset + 2);
+    if (group !== 0x0002) {
+      break;
+    }
+
+    const vr = data.toString("ascii", offset + 4, offset + 6);
+    const { length, valueStart, nextOffset } = readDicomExplicitLength(data, offset, vr, true);
+    const tagKey = formatDicomTag(group, element);
+
+    if (tagKey === "0002,0010") {
+      transferSyntax = trimBinaryString(data.subarray(valueStart, valueStart + length));
+    }
+
+    let buffer = data.subarray(offset, nextOffset);
+    if (tagKey === "0002,0003") {
+      buffer = buildObservedExplicitDicomElement(group, element, vr, sopInstanceUID, true);
+    } else if (tagKey === "0002,0000") {
+      metaGroupLengthIndex = metaEntries.length;
+    }
+
+    metaEntries.push({ group, element, vr, tagKey, buffer });
+    offset = nextOffset;
+  }
+
+  const explicit = transferSyntax !== "1.2.840.10008.1.2";
+  const littleEndian = transferSyntax !== "1.2.840.10008.1.2.2";
+  if (!explicit || !littleEndian) {
+    throw new Error(
+      `Observed DRC UID rewriting currently only supports Explicit VR Little Endian DICOM, got ${transferSyntax}.`
+    );
+  }
+
+  const datasetBuffers = [];
+  while (offset < data.length) {
+    if (offset + 8 > data.length) {
+      datasetBuffers.push(data.subarray(offset));
+      break;
+    }
+
+    const group = readDicomUInt16(data, offset, littleEndian);
+    const element = readDicomUInt16(data, offset + 2, littleEndian);
+    if (group === 0x7fe0 && element === 0x0010) {
+      datasetBuffers.push(data.subarray(offset));
+      break;
+    }
+
+    const vr = data.toString("ascii", offset + 4, offset + 6);
+    const { nextOffset } = readDicomExplicitLength(data, offset, vr, littleEndian);
+    const tagKey = formatDicomTag(group, element);
+
+    let buffer = data.subarray(offset, nextOffset);
+    if (tagKey === "0008,0018") {
+      buffer = buildObservedExplicitDicomElement(group, element, vr, sopInstanceUID, littleEndian);
+    } else if (tagKey === "0020,000E") {
+      buffer = buildObservedExplicitDicomElement(group, element, vr, seriesInstanceUID, littleEndian);
+    }
+
+    datasetBuffers.push(buffer);
+    offset = nextOffset;
+  }
+
+  if (metaGroupLengthIndex !== -1) {
+    const metaPayloadLength = metaEntries
+      .slice(metaGroupLengthIndex + 1)
+      .reduce((total, entry) => total + entry.buffer.length, 0);
+    metaEntries[metaGroupLengthIndex].buffer = buildObservedExplicitDicomElement(
+      0x0002,
+      0x0000,
+      "UL",
+      metaPayloadLength,
+      true
+    );
+  }
+
+  const output = Buffer.concat([
+    preamble,
+    ...metaEntries.map((entry) => entry.buffer),
+    ...datasetBuffers,
+  ]);
+  fs.writeFileSync(dst, output);
+}
+
 function readDicomExplicitLength(buffer, offset, vr, littleEndian) {
   if (DICOM_LONG_VR.has(vr)) {
     const length = readDicomUInt32(buffer, offset + 8, littleEndian);
@@ -762,6 +914,7 @@ function replaceObservedDrcDicom({
     selectionMode,
     startIndex
   );
+  const templateSeriesUid = path.posix.dirname(templateDicomEntries[0].path);
 
   // This command intentionally does not touch footer name entries, record counts,
   // segmentation XML, or mesh payloads. The output is a "candidate DRC" meant for
@@ -773,10 +926,17 @@ function replaceObservedDrcDicom({
   });
 
   for (let index = 0; index < templateDicomEntries.length; index += 1) {
-    fs.copyFileSync(
-      selectedRecords[index].path,
-      path.join(dstRoot, templateDicomEntries[index].path)
-    );
+    const targetPath = path.join(dstRoot, templateDicomEntries[index].path);
+    const templateImageUid = path.posix.basename(templateDicomEntries[index].path, ".dcm");
+    // VitaWorks appears to tie project metadata, internal DICOM series/image UIDs,
+    // and on-disk file names together. We therefore rewrite copied source DICOMs so
+    // the internal SeriesInstanceUID and SOPInstanceUID match the template slot.
+    rewriteObservedDicomUids({
+      src: selectedRecords[index].path,
+      dst: targetPath,
+      seriesInstanceUID: templateSeriesUid,
+      sopInstanceUID: templateImageUid,
+    });
   }
 
   const templateDicomXml = fs.readFileSync(path.join(templateRoot, dicomInfoEntry.path), "utf8");
