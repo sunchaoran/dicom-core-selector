@@ -2,6 +2,8 @@
 
 一个面向医院 DICOM 导出目录的 Node.js CLI 工具，用来筛出更适合三维重建和薄层阅片的核心 CT 序列。
 
+English README: [README.en.md](./README.en.md)
+
 这个项目来自一次实际的医院光盘整理需求，目标是把混杂在一起的 DICOM 数据、Windows 查看器、定位片、厚层重建和 SR 报告中，提取出真正适合后续导入 [3D Slicer](https://github.com/Slicer/Slicer) 或其他跨平台工具的薄层 CT 数据。
 
 筛选后的输出结果可以直接作为开源项目 [3D Slicer](https://github.com/Slicer/Slicer) 的更干净输入数据使用。
@@ -11,6 +13,8 @@
 - 零第三方运行时依赖
 - 直接读取标准 DICOM Part 10 文件
 - 只保留薄层 CT，自动排除常见非核心序列
+- 可从已挂载的 DICOM 光盘自动导入到 `input/imports/`
+- CLI 会显示导入和扫描阶段的进度条，并把运行日志写入 `input/imports/logs/`
 - 自动给保留序列标记 `primary` / `auxiliary`
 - 输出可读的 `SELECTION_REPORT.md` 和机器可读的 `series_summary.json`
 - 提供可测试的 Node 模块和 CLI 入口
@@ -19,6 +23,8 @@
 
 - `input/`
   - 本地原始光盘内容目录，不属于项目源码
+  - 使用 `--auto-import` 时，会在 `input/imports/<volume>-<timestamp>/` 下保存导入结果
+  - 自动导入的运行日志会写到 `input/imports/logs/auto-import-<timestamp>.log.ndjson`
 - `output/`
   - 本地派生数据目录，不属于项目源码
 - 这两个目录默认都被 git ignore
@@ -36,13 +42,16 @@
 ├── src/
 │   ├── cli/
 │   │   ├── index.js
-│   │   └── parse-args.js
+│   │   ├── parse-args.js
+│   │   └── progress.js
 │   ├── dicom/
 │   │   ├── constants.js
 │   │   └── read-record.js
 │   ├── io/
+│   │   ├── auto-import.js
 │   │   ├── fs-utils.js
-│   │   └── report.js
+│   │   ├── report.js
+│   │   └── run-reporter.js
 │   ├── series/
 │   │   ├── classify-series.js
 │   │   └── group-series.js
@@ -52,12 +61,16 @@
 │   └── index.js
 ├── test/
 │   └── unit/
+│       ├── auto-import.test.js
 │       ├── cli.test.js
 │       └── series.test.js
 ├── input/   # 本地原始光盘内容，已 git ignore
+│   └── imports/   # 自动导入的挂载光盘副本，已 git ignore
+│       └── logs/  # 自动导入运行日志，已 git ignore
 ├── output/  # 本地派生数据，已 git ignore
 ├── run.js
 ├── package.json
+├── README.en.md
 └── README.md
 ```
 
@@ -84,13 +97,27 @@
 
 ## 安装与运行
 
-### 直接运行
+### 通过 pnpm script 运行
+
+最省事的默认入口：
 
 ```bash
-node ./bin/dicom-core-selector.js \
+pnpm run extract
+```
+
+这等价于自动导入已挂载光盘并把结果输出到 `./output`。
+
+```bash
+pnpm run extract -- \
   --src input/IMAGE \
   --dst ./output \
   --dry-run
+```
+
+### 自动导入已挂载光盘并继续处理
+
+```bash
+pnpm run extract:auto-import:dry-run
 ```
 
 ### 使用兼容入口
@@ -121,7 +148,7 @@ dicom-core-selector --src input/IMAGE --dst ./output --dry-run
 ### 先分析，不复制文件
 
 ```bash
-node ./bin/dicom-core-selector.js \
+pnpm run extract -- \
   --src input/IMAGE \
   --dst /tmp/dicom-core-check \
   --dry-run
@@ -130,7 +157,7 @@ node ./bin/dicom-core-selector.js \
 ### 正式输出到新目录
 
 ```bash
-node ./bin/dicom-core-selector.js \
+pnpm run extract -- \
   --src input/IMAGE \
   --dst ./output
 ```
@@ -138,16 +165,28 @@ node ./bin/dicom-core-selector.js \
 ### 允许写入已有目标目录
 
 ```bash
-node ./bin/dicom-core-selector.js \
+pnpm run extract -- \
   --src input/IMAGE \
   --dst ./output \
   --overwrite
+```
+
+### 自动导入挂载光盘后输出结果
+
+```bash
+pnpm run extract:auto-import
 ```
 
 ## 命令行参数
 
 - `--src`
   - 源目录，通常是医院导出的 DICOM 文件夹
+  - 使用 `--auto-import` 时不需要再提供
+- `--auto-import`
+  - 扫描 `/Volumes/*` 下同时包含 `DICOMDIR` 和 `IMAGE/` 的挂载卷，优先使用 `SMARTPUB`
+  - 只会把 `DICOMDIR` 和 `IMAGE/` 复制到 `input/imports/<volume>-<timestamp>/`
+  - 如果检测到已导入过相同内容，会直接复用已有目录，避免重复复制
+  - CLI 会显示导入与扫描进度，并把本次运行过程写入 `input/imports/logs/auto-import-<timestamp>.log.ndjson`
 - `--dst`
   - 目标目录，脚本会把保留序列复制到这里
 - `--max-slice-thickness-mm`
@@ -158,7 +197,8 @@ node ./bin/dicom-core-selector.js \
 - `--primary-kernels`
   - 覆盖默认 kernel 优先级
 - `--dry-run`
-  - 只分析，不复制文件
+  - 只分析，不复制筛选后的输出序列
+  - 如果显式启用了 `--auto-import`，仍然会先执行导入或复用已有导入结果
 - `--overwrite`
   - 允许写入已有目标目录
 
@@ -222,6 +262,7 @@ pnpm test
 当前测试覆盖：
 
 - 非 CT 序列的分组行为
+- 自动导入、挂载卷识别和重复导入复用
 - 薄层 CT 的主辅序列排序
 - 输出目录命名
 - DICOM 文本字段解析辅助函数
