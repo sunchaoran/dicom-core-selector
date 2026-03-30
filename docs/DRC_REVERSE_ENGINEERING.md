@@ -122,6 +122,7 @@
 - `node ./bin/observed-drc.js unpack --src <file.drc> --dst <dir>`
 - `node ./bin/observed-drc.js pack --src <dir> --out <file.drc>`
 - `node ./bin/observed-drc.js inspect --src <file.drc> [--out <report.json>]`
+- `node ./bin/observed-drc.js replace-dicom --template <unpacked-template-dir> --dicom-src <dir> --dst <dir> [--selection-mode exact|truncate] [--start <n>] [--project-name <name>] [--out <file.drc>]`
 
 能力边界：
 
@@ -130,6 +131,40 @@
 - 可以在打包时更新 footer 里的文件偏移和文件大小
 - 可以导出 footer 名称表、记录表和未解码尾部的结构化报告
 - 已经能对当前样本做字节级 round-trip
+- 可以基于现有模板，把一段新的 DICOM 序列灌进模板并生成候选 `.drc`
+
+## 当前实验性生成路径
+
+当前仓库里已经有一个“模板替换 DICOM”的实验命令。它的目标不是“完整生成有效 VitaWorks 项目”，而是快速制造一个候选文件，拿给 `VitaWorks` 实测报错和容忍度。
+
+工作方式：
+
+1. 以一个已经拆开的观察样本作为模板
+2. 保持 footer 名称表、记录数、分割目录和 mesh 不变
+3. 用新的 DICOM 文件覆盖模板中的 `145` 个 DICOM 槽位
+4. 重新生成 `DICOM/DICOM.xml`
+5. 可选重新打包成 `.drc`
+
+当前实现的约束：
+
+- 只支持“模板已有多少张 DICOM，就替换多少张”
+- `--selection-mode exact` 要求源目录里的 DICOM 数量和模板完全一致
+- `--selection-mode truncate` 允许源目录更多，但只截取一个连续窗口
+- `--start <n>` 只在 `truncate` 模式下生效，用于决定从第几张开始截取
+- 生成结果会保留模板里的 segmentation 和 mesh，因此它们和新 CT 几乎一定不匹配
+- `DICOM/DICOM.xml` 会刷新病人/检查描述类元数据，但仍保留模板的容器内部路径和 `Series UID`
+
+这意味着：
+
+- 候选文件可能可以被 `VitaWorks` 打开
+- 也可能在读取索引、核对 UID、加载 segmentation 或校验几何时失败
+- 不管成功还是失败，错误行为都很有价值，因为它能帮助继续逆向
+
+生成后，工具会在目标目录写一份：
+
+- `_drc/candidate-dicom-replacement.json`
+
+它记录这次用了哪些源 DICOM 文件去覆盖模板槽位，方便后续复现和对照报错。
 
 ## 还没完全解出来的部分
 
@@ -167,3 +202,27 @@
 - `id` 分配规律
 - 切片数变化时记录表的排列
 - segmentation 数量变化时目录树的变化
+
+## TODO
+
+后面拿到更多 `.drc` 样本后，优先补这几件事：
+
+- 对比不同样本的 footer 名称表，确认 `id` 和 `0/4/8` 字节间隙到底是不是目录层级信号
+- 验证不同切片数时，名称表和记录表是否能按线性规则扩展
+- 验证不同 segmentation 数量时，顶层 `project.xml`、segmentation `project.xml`、footer 名称表是否同步变化
+- 找到没有 segmentation 的最小可接受 `.drc`，判断“纯 DICOM 项目包”是否存在
+- 验证 `Series UID`、文件路径、DICOM 内部 `SOP/Series UID` 之间哪些是强校验，哪些只是显示用途
+- 记录 `VitaWorks` 对实验候选文件的具体报错文案和触发条件
+
+建议每拿到一个新样本，都先跑：
+
+- `node ./bin/observed-drc.js inspect --src <file.drc> --out <report.json>`
+
+然后把下面这些结果汇总到同一个对比表里：
+
+- `chunk_count`
+- `footer.name_entry_count`
+- `footer.name_gap_counts`
+- `footer.record_count`
+- `footer.record_id_range`
+- 内容块类型分布
