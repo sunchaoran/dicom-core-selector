@@ -63,7 +63,19 @@ function readSelectedDicomTags(filePath) {
     const length = longVr.has(vr) ? data.readUInt32LE(offset + 8) : data.readUInt16LE(offset + 6);
     const valueStart = offset + (longVr.has(vr) ? 12 : 8);
     const tagKey = `${group.toString(16).padStart(4, "0")},${element.toString(16).padStart(4, "0")}`.toUpperCase();
-    if (["0002,0003", "0008,0018", "0020,000E"].includes(tagKey)) {
+    if (
+      [
+        "0002,0003",
+        "0008,0018",
+        "0008,0020",
+        "0008,0021",
+        "0008,0023",
+        "0008,0030",
+        "0008,0031",
+        "0008,0033",
+        "0020,000E",
+      ].includes(tagKey)
+    ) {
       result[tagKey] = trimValue(data.subarray(valueStart, valueStart + length));
     }
     offset = valueStart + length;
@@ -207,6 +219,52 @@ test("replaceObservedDrcTemplatePixels preserves template slot sizes while repla
   );
   assert.equal(report.format, "vitaworks-observed-template-pixels-v1");
   assert.equal(report.selectedSourceFiles.length, 2);
+});
+
+test("replaceObservedDrcTemplatePixels can refresh fixed-length dates in place", (t) => {
+  const { template, source, candidate } = createWorkspace(t);
+  writeObservedTemplate(template);
+  writeObservedSourceDicomSeries(source);
+
+  const beforeSlot1Size = fs.statSync(path.join(template, "template-series", "slot1.dcm")).size;
+  const beforeSlot2Size = fs.statSync(path.join(template, "template-series", "slot2.dcm")).size;
+
+  replaceObservedDrcTemplatePixels({
+    template,
+    dicomSrc: source,
+    dst: candidate,
+    selectionMode: "truncate",
+    refreshDates: true,
+  });
+
+  assert.equal(fs.statSync(path.join(candidate, "template-series", "slot1.dcm")).size, beforeSlot1Size);
+  assert.equal(fs.statSync(path.join(candidate, "template-series", "slot2.dcm")).size, beforeSlot2Size);
+
+  const projectXml = fs.readFileSync(path.join(candidate, "project.xml"), "utf8");
+  assert.match(projectXml, /date="2026\.01\.02 11:02:03"/);
+
+  const dicomXml = fs.readFileSync(path.join(candidate, "DICOM", "DICOM.xml"), "utf8");
+  assert.match(dicomXml, /<Date>20260102<\/Date>/);
+  assert.match(dicomXml, /<Time>110203<\/Time>/);
+  assert.match(dicomXml, /<ImageDate>20260103<\/ImageDate>/);
+  assert.match(dicomXml, /<ImageTime>121212<\/ImageTime>/);
+  assert.match(dicomXml, /<ImageTime>121314<\/ImageTime>/);
+
+  const slot1Tags = readSelectedDicomTags(path.join(candidate, "template-series", "slot1.dcm"));
+  const slot2Tags = readSelectedDicomTags(path.join(candidate, "template-series", "slot2.dcm"));
+  assert.equal(slot1Tags["0008,0020"], "20260102");
+  assert.equal(slot1Tags["0008,0021"], "20260102");
+  assert.equal(slot1Tags["0008,0023"], "20260103");
+  assert.equal(slot1Tags["0008,0030"], "110203");
+  assert.equal(slot1Tags["0008,0031"], "111111");
+  assert.equal(slot1Tags["0008,0033"], "121212");
+  assert.equal(slot2Tags["0008,0033"], "121314");
+
+  const report = JSON.parse(
+    fs.readFileSync(path.join(candidate, "_drc", "candidate-template-pixels.json"), "utf8")
+  );
+  assert.equal(report.format, "vitaworks-observed-template-pixels-v2");
+  assert.equal(report.refreshDates, true);
 });
 
 test("stripObservedSegmentationReferences removes top-level segmentation links", () => {

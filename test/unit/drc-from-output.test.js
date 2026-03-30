@@ -179,3 +179,25 @@ test("createObservedDrcFromOutput can build a template-pixel candidate", (t) => 
     true
   );
 });
+
+test("createObservedDrcFromOutput can refresh dates in template-pixel mode", (t) => {
+  const { output, template } = createWorkspace(t);
+  writeObservedTemplate(template);
+  writeOutputSummary(output);
+  writeObservedSourceDicomSeries(path.join(output, "CT_1.0mm_B30f_primary"));
+
+  const result = createObservedDrcFromOutput({
+    outputRoot: output,
+    template,
+    mode: "template-pixels",
+    refreshDates: true,
+  });
+
+  const projectXml = fs.readFileSync(path.join(result.replacement.root, "project.xml"), "utf8");
+  assert.match(projectXml, /date="2026\.01\.02 11:02:03"/);
+
+  const report = JSON.parse(
+    fs.readFileSync(path.join(result.replacement.root, "_drc", "candidate-template-pixels.json"), "utf8")
+  );
+  assert.equal(report.refreshDates, true);
+});

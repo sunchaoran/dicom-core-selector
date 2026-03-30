@@ -118,6 +118,7 @@ function createObservedDrcFromOutput({
   selectionMode = "truncate",
   startIndex = 0,
   stripSegmentation = false,
+  refreshDates = false,
   dst = "",
   out = "",
   projectName = "",
@@ -154,6 +155,7 @@ function createObservedDrcFromOutput({
           dst: unpackDir,
           selectionMode,
           startIndex,
+          refreshDates,
         })
       : replaceObservedDrcDicom({
           template: templateRoot,

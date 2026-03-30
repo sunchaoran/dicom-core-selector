@@ -801,6 +801,285 @@ function formatPersonName(value) {
     .trim();
 }
 
+function normalizeObservedDateDigits(value) {
+  return String(value || "").replace(/\D/g, "");
+}
+
+function splitObservedTimeDigits(value) {
+  const normalized = String(value || "").replace(/[^0-9.]/g, "");
+  const dotIndex = normalized.indexOf(".");
+  if (dotIndex === -1) {
+    return {
+      wholeDigits: normalized.replace(/\D/g, ""),
+      fractionDigits: "",
+    };
+  }
+
+  return {
+    wholeDigits: normalized.slice(0, dotIndex).replace(/\D/g, ""),
+    fractionDigits: normalized.slice(dotIndex + 1).replace(/\D/g, ""),
+  };
+}
+
+function formatObservedDateLike(currentValue, nextValue) {
+  const currentText = String(currentValue || "");
+  const targetLength = Buffer.byteLength(currentText, "utf8");
+  if (targetLength === 0) {
+    return "";
+  }
+
+  const fallbackDigits = normalizeObservedDateDigits(currentText);
+  const nextDigits = normalizeObservedDateDigits(nextValue) || fallbackDigits;
+  return nextDigits.padEnd(targetLength, "0").slice(0, targetLength);
+}
+
+function formatObservedTimeLike(currentValue, nextValue) {
+  const currentText = String(currentValue || "");
+  const targetLength = Buffer.byteLength(currentText, "utf8");
+  if (targetLength === 0) {
+    return "";
+  }
+
+  const fallback = splitObservedTimeDigits(currentText);
+  const next = splitObservedTimeDigits(nextValue);
+  const wholeDigits = (next.wholeDigits || fallback.wholeDigits).padEnd(6, "0").slice(0, 6);
+  const fractionDigits = next.fractionDigits || fallback.fractionDigits;
+
+  if (currentText.includes(".") && targetLength >= 7) {
+    const fractionLength = targetLength - 7;
+    return `${wholeDigits}.${fractionDigits.padEnd(fractionLength, "0").slice(0, fractionLength)}`;
+  }
+
+  return `${wholeDigits}${fractionDigits}`.padEnd(targetLength, "0").slice(0, targetLength);
+}
+
+function formatObservedProjectDateLike(currentValue, nextDate, nextTime) {
+  const currentText = String(currentValue || "");
+  const currentMatch = currentText.match(/^(\d{4})\.(\d{2})\.(\d{2}) (\d{2}):(\d{2}):(\d{2})$/);
+  if (!currentMatch) {
+    return currentText;
+  }
+
+  const fallbackDate = `${currentMatch[1]}${currentMatch[2]}${currentMatch[3]}`;
+  const fallbackTime = `${currentMatch[4]}${currentMatch[5]}${currentMatch[6]}`;
+  const nextDateDigits = normalizeObservedDateDigits(nextDate) || fallbackDate;
+  const nextTimeDigits = (splitObservedTimeDigits(nextTime).wholeDigits || fallbackTime).padEnd(6, "0").slice(0, 6);
+
+  return (
+    `${nextDateDigits.slice(0, 4)}.` +
+    `${nextDateDigits.slice(4, 6)}.` +
+    `${nextDateDigits.slice(6, 8)} ` +
+    `${nextTimeDigits.slice(0, 2)}:` +
+    `${nextTimeDigits.slice(2, 4)}:` +
+    `${nextTimeDigits.slice(4, 6)}`
+  );
+}
+
+function replaceObservedXmlAttributePreservingLength(xmlText, tagName, attributeName, nextValue, formatter) {
+  const pattern = new RegExp(`(<${tagName}\\b[^>]*\\b${attributeName}=")([^"]*)(")`);
+  const match = pattern.exec(xmlText);
+  if (!match) {
+    throw new Error(`Unable to locate <${tagName}> ${attributeName} attribute for in-place replacement.`);
+  }
+
+  const currentValue = match[2];
+  const replacement = formatter(currentValue, nextValue);
+  if (Buffer.byteLength(replacement, "utf8") !== Buffer.byteLength(currentValue, "utf8")) {
+    throw new Error(
+      `Refusing to change XML attribute length for <${tagName} ${attributeName}>: ` +
+        `${Buffer.byteLength(currentValue, "utf8")} -> ${Buffer.byteLength(replacement, "utf8")}`
+    );
+  }
+
+  return xmlText.replace(pattern, `$1${replacement}$3`);
+}
+
+function replaceNthObservedXmlTagPreservingLength(xmlText, tagName, occurrenceIndex, nextValue, formatter) {
+  const pattern = new RegExp(`(<${tagName}>)([^<]*)(</${tagName}>)`, "g");
+  let matchIndex = 0;
+  let replaced = false;
+  const updated = xmlText.replace(pattern, (fullMatch, prefix, currentValue, suffix) => {
+    if (matchIndex !== occurrenceIndex) {
+      matchIndex += 1;
+      return fullMatch;
+    }
+
+    matchIndex += 1;
+    replaced = true;
+    const replacement = formatter(currentValue, nextValue);
+    if (Buffer.byteLength(replacement, "utf8") !== Buffer.byteLength(currentValue, "utf8")) {
+      throw new Error(
+        `Refusing to change XML tag length for <${tagName}> occurrence ${occurrenceIndex}: ` +
+          `${Buffer.byteLength(currentValue, "utf8")} -> ${Buffer.byteLength(replacement, "utf8")}`
+      );
+    }
+    return `${prefix}${replacement}${suffix}`;
+  });
+
+  if (!replaced) {
+    throw new Error(`Unable to locate <${tagName}> occurrence ${occurrenceIndex} for in-place replacement.`);
+  }
+
+  return updated;
+}
+
+function replaceObservedXmlTagListPreservingLength(xmlText, tagName, nextValues, formatter) {
+  const pattern = new RegExp(`(<${tagName}>)([^<]*)(</${tagName}>)`, "g");
+  let matchIndex = 0;
+  const updated = xmlText.replace(pattern, (fullMatch, prefix, currentValue, suffix) => {
+    if (matchIndex >= nextValues.length) {
+      return fullMatch;
+    }
+
+    const replacement = formatter(currentValue, nextValues[matchIndex]);
+    if (Buffer.byteLength(replacement, "utf8") !== Buffer.byteLength(currentValue, "utf8")) {
+      throw new Error(
+        `Refusing to change XML tag length for <${tagName}> occurrence ${matchIndex}: ` +
+          `${Buffer.byteLength(currentValue, "utf8")} -> ${Buffer.byteLength(replacement, "utf8")}`
+      );
+    }
+    matchIndex += 1;
+    return `${prefix}${replacement}${suffix}`;
+  });
+
+  if (matchIndex !== nextValues.length) {
+    throw new Error(`Unable to locate ${nextValues.length} <${tagName}> tags for in-place replacement.`);
+  }
+
+  return updated;
+}
+
+function rewriteObservedProjectDateInPlace(projectXmlBuffer, sourceRecord) {
+  const xmlText = projectXmlBuffer.toString("utf8");
+  const updated = replaceObservedXmlAttributePreservingLength(
+    xmlText,
+    "project",
+    "date",
+    {
+      studyDate: sourceRecord.studyDate,
+      studyTime: sourceRecord.studyTime,
+    },
+    (currentValue, replacement) =>
+      formatObservedProjectDateLike(currentValue, replacement.studyDate, replacement.studyTime)
+  );
+  return Buffer.from(updated, "utf8");
+}
+
+function rewriteObservedDicomInfoDatesInPlace(dicomXmlBuffer, selectedRecords) {
+  const first = selectedRecords[0] || {};
+  let xmlText = dicomXmlBuffer.toString("utf8");
+  xmlText = replaceNthObservedXmlTagPreservingLength(
+    xmlText,
+    "Date",
+    0,
+    first.studyDate || "",
+    formatObservedDateLike
+  );
+  xmlText = replaceNthObservedXmlTagPreservingLength(
+    xmlText,
+    "Time",
+    0,
+    first.studyTime || "",
+    formatObservedTimeLike
+  );
+  xmlText = replaceNthObservedXmlTagPreservingLength(
+    xmlText,
+    "Date",
+    1,
+    first.seriesDate || first.studyDate || "",
+    formatObservedDateLike
+  );
+  xmlText = replaceNthObservedXmlTagPreservingLength(
+    xmlText,
+    "Time",
+    1,
+    first.seriesTime || first.studyTime || "",
+    formatObservedTimeLike
+  );
+  xmlText = replaceObservedXmlTagListPreservingLength(
+    xmlText,
+    "ImageDate",
+    selectedRecords.map((record) => record.contentDate || record.seriesDate || record.studyDate || ""),
+    formatObservedDateLike
+  );
+  xmlText = replaceObservedXmlTagListPreservingLength(
+    xmlText,
+    "ImageTime",
+    selectedRecords.map((record) => record.contentTime || record.seriesTime || record.studyTime || ""),
+    formatObservedTimeLike
+  );
+  return Buffer.from(xmlText, "utf8");
+}
+
+function rewriteObservedDicomFixedLengthDateTags(data, record) {
+  if (data.length < 132 || data.toString("ascii", 128, 132) !== "DICM") {
+    throw new Error("Expected a DICOM Part 10 file.");
+  }
+
+  let offset = 132;
+  let transferSyntax = DEFAULT_TRANSFER_SYNTAX;
+  while (offset + 8 <= data.length) {
+    const group = data.readUInt16LE(offset);
+    const element = data.readUInt16LE(offset + 2);
+    if (group !== 0x0002) {
+      break;
+    }
+
+    const vr = data.toString("ascii", offset + 4, offset + 6);
+    const { length, valueStart, nextOffset } = readDicomExplicitLength(data, offset, vr, true);
+    if (group === 0x0002 && element === 0x0010) {
+      transferSyntax = trimBinaryString(data.subarray(valueStart, valueStart + length));
+    }
+    offset = nextOffset;
+  }
+
+  if (transferSyntax !== DEFAULT_TRANSFER_SYNTAX) {
+    throw new Error(
+      `Observed template metadata refresh currently only supports ${DEFAULT_TRANSFER_SYNTAX}, got ${transferSyntax}.`
+    );
+  }
+
+  const replacements = new Map([
+    ["0008,0020", (currentValue) => formatObservedDateLike(currentValue, record.studyDate)],
+    ["0008,0021", (currentValue) => formatObservedDateLike(currentValue, record.seriesDate || record.studyDate)],
+    ["0008,0023", (currentValue) =>
+      formatObservedDateLike(currentValue, record.contentDate || record.seriesDate || record.studyDate)],
+    ["0008,0030", (currentValue) => formatObservedTimeLike(currentValue, record.studyTime)],
+    ["0008,0031", (currentValue) => formatObservedTimeLike(currentValue, record.seriesTime || record.studyTime)],
+    ["0008,0033", (currentValue) =>
+      formatObservedTimeLike(currentValue, record.contentTime || record.seriesTime || record.studyTime)],
+  ]);
+
+  while (offset + 8 <= data.length) {
+    const group = data.readUInt16LE(offset);
+    const element = data.readUInt16LE(offset + 2);
+    if (group === 0x7fe0 && element === 0x0010) {
+      break;
+    }
+
+    const vr = data.toString("ascii", offset + 4, offset + 6);
+    const { length, valueStart, nextOffset } = readDicomExplicitLength(data, offset, vr, true);
+    const tagKey = formatDicomTag(group, element);
+    const formatter = replacements.get(tagKey);
+    if (formatter) {
+      const currentValue = decodeObservedDicomValue(vr, data.subarray(valueStart, valueStart + length), true);
+      const replacement = formatter(currentValue);
+      const encoded = encodeObservedDicomValue(vr, replacement, true);
+      if (encoded.length > length) {
+        throw new Error(
+          `Refusing to grow DICOM tag ${tagKey} from ${length} to ${encoded.length} bytes during in-place refresh.`
+        );
+      }
+
+      const padded = Buffer.alloc(length, 0x20);
+      encoded.copy(padded);
+      padded.copy(data, valueStart);
+    }
+
+    offset = nextOffset;
+  }
+}
+
 function buildObservedDicomInfoXml({ templateDicomXml, templateDicomPaths, selectedRecords }) {
   const defaults = readTemplateDicomDefaults(templateDicomXml);
   const first = selectedRecords[0] ?? {};
@@ -1091,6 +1370,7 @@ function replaceObservedDrcTemplatePixels({
   dst,
   selectionMode = "truncate",
   startIndex = 0,
+  refreshDates = false,
 }) {
   const templateRoot = path.resolve(template);
   const dstRoot = path.resolve(dst);
@@ -1105,8 +1385,13 @@ function replaceObservedDrcTemplatePixels({
   }
 
   const templateDicomEntries = manifest.files.filter((entry) => entry.type === "dcm");
+  const dicomInfoEntry = manifest.files.find((entry) => entry.type === "dicomInfoXml");
+  const projectXmlEntry = manifest.files.find((entry) => entry.type === "projectXml");
   if (templateDicomEntries.length === 0) {
     throw new Error("Observed template is missing DICOM payload entries.");
+  }
+  if (refreshDates && (!dicomInfoEntry || !projectXmlEntry)) {
+    throw new Error("Observed template is missing project.xml or DICOM.xml for metadata refresh.");
   }
 
   const sourceRecords = listSortedSourceDicomRecords(dicomSrc);
@@ -1126,6 +1411,9 @@ function replaceObservedDrcTemplatePixels({
   // byte length, but rejects otherwise-valid candidates once a slot grows or shrinks.
   // This path therefore preserves the template DICOM layout and overwrites only
   // PixelData after resampling source slices into the template dimensions.
+  // refreshDates extends that same constraint to metadata: only fixed-length text
+  // fields are rewritten in place, because we do not yet know whether VitaWorks
+  // tolerates project XML or DICOM slot size changes in a generalized candidate.
   fs.cpSync(templateRoot, dstRoot, {
     recursive: true,
     force: false,
@@ -1159,15 +1447,37 @@ function replaceObservedDrcTemplatePixels({
     }
 
     resizedPixels.copy(templateData, templateLayout.pixelOffset);
+    if (refreshDates) {
+      rewriteObservedDicomFixedLengthDateTags(templateData, selectedRecords[index]);
+    }
     fs.writeFileSync(templatePath, templateData);
   }
 
+  if (refreshDates) {
+    const projectXmlPath = path.join(dstRoot, projectXmlEntry.path);
+    const refreshedProjectXml = rewriteObservedProjectDateInPlace(
+      fs.readFileSync(projectXmlPath),
+      selectedRecords[0]
+    );
+    fs.writeFileSync(projectXmlPath, refreshedProjectXml);
+
+    const dicomXmlPath = path.join(dstRoot, dicomInfoEntry.path);
+    const refreshedDicomXml = rewriteObservedDicomInfoDatesInPlace(
+      fs.readFileSync(dicomXmlPath),
+      selectedRecords
+    );
+    fs.writeFileSync(dicomXmlPath, refreshedDicomXml);
+  }
+
   const report = {
-    format: "vitaworks-observed-template-pixels-v1",
+    format: refreshDates
+      ? "vitaworks-observed-template-pixels-v2"
+      : "vitaworks-observed-template-pixels-v1",
     templateRoot,
     dicomSourceRoot: path.resolve(dicomSrc),
     selectionMode,
     startIndex,
+    refreshDates,
     templateDicomCount: templateDicomEntries.length,
     availableSourceDicomCount: sourceRecords.length,
     selectedSourceFiles: selectedRecords.map((record, index) => ({

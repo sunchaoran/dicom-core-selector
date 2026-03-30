@@ -20,8 +20,10 @@ function executeDrcPipeline({ extractArgs, drcArgs, onProgress }) {
     role: drcArgs.role || "primary",
     seriesNumber: drcArgs.seriesNumber || "",
     seriesFolder: drcArgs.seriesFolder || "",
+    mode: drcArgs.mode || "replace-dicom",
     selectionMode: drcArgs.selectionMode || "truncate",
     startIndex: Number.isFinite(drcArgs.startIndex) ? drcArgs.startIndex : 0,
+    refreshDates: Boolean(drcArgs.refreshDates),
     stripSegmentation: Boolean(drcArgs.stripSegmentation),
     dst: drcArgs.drcUnpackDst || "",
     out: drcArgs.drcOut || "",
@@ -111,9 +113,12 @@ DRC options:
   --role <name>                  Retained role to prefer, default primary
   --series-number <n>            Select a retained series by series number
   --series-folder <name>         Select a retained series by output folder name
+  --mode replace-dicom|template-pixels
+                                 Candidate generation strategy, default replace-dicom
   --selection-mode exact|truncate
                                  Source DICOM count policy, default truncate
   --start <n>                    Start index when truncating source DICOM slices
+  --refresh-dates                In template-pixels mode, rewrite fixed-length date/time fields in place
   --strip-segmentation           Drop top-level segmentation references for a smaller probe candidate
   --project-name <name>          Override project.xml display name
   --drc-out <file>               Explicit output .drc file path

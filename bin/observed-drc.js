@@ -102,7 +102,7 @@ function main(argv) {
   if (command === "replace-template-pixels") {
     if (!options.template || !options["dicom-src"] || !options.dst) {
       throw new Error(
-        "Usage: observed-drc.js replace-template-pixels --template <unpacked-template-dir> --dicom-src <directory> --dst <directory> [--selection-mode exact|truncate] [--start <n>] [--out <file.drc>]"
+        "Usage: observed-drc.js replace-template-pixels --template <unpacked-template-dir> --dicom-src <directory> --dst <directory> [--selection-mode exact|truncate] [--start <n>] [--refresh-dates] [--out <file.drc>]"
       );
     }
 
@@ -112,6 +112,7 @@ function main(argv) {
       dst: options.dst,
       selectionMode: options["selection-mode"] || "truncate",
       startIndex: options.start ? parseIntegerOption(options.start, "--start") : 0,
+      refreshDates: Boolean(options["refresh-dates"]),
     });
 
     let outputLine = `Prepared template-pixel candidate at ${path.resolve(replacement.root)} using ${replacement.selectedDicomCount}/${replacement.sourceDicomCount} source DICOM files`;
@@ -143,6 +144,7 @@ function main(argv) {
       mode: options.mode || "replace-dicom",
       selectionMode: options["selection-mode"] || "truncate",
       startIndex: options.start ? parseIntegerOption(options.start, "--start") : 0,
+      refreshDates: Boolean(options["refresh-dates"]),
       dst: options.dst || "",
       out: options.out || "",
       projectName: options["project-name"] || "",
@@ -163,14 +165,14 @@ function main(argv) {
       "  observed-drc.js pack --src <directory> --out <file.drc>\n" +
       "  observed-drc.js inspect --src <file.drc> [--out <report.json>]\n" +
       "  observed-drc.js replace-dicom --template <unpacked-template-dir> --dicom-src <directory> --dst <directory> [--selection-mode exact|truncate] [--start <n>] [--project-name <name>] [--strip-segmentation] [--out <file.drc>]\n" +
-      "  observed-drc.js replace-template-pixels --template <unpacked-template-dir> --dicom-src <directory> --dst <directory> [--selection-mode exact|truncate] [--start <n>] [--out <file.drc>]\n" +
-      "  observed-drc.js from-output [--output-root <directory>] [--template <unpacked-template-dir>] [--role primary|auxiliary] [--series-number <n>] [--series-folder <name>] [--mode replace-dicom|template-pixels] [--selection-mode exact|truncate] [--start <n>] [--strip-segmentation] [--dst <directory>] [--out <file.drc>] [--project-name <name>]\n"
+      "  observed-drc.js replace-template-pixels --template <unpacked-template-dir> --dicom-src <directory> --dst <directory> [--selection-mode exact|truncate] [--start <n>] [--refresh-dates] [--out <file.drc>]\n" +
+      "  observed-drc.js from-output [--output-root <directory>] [--template <unpacked-template-dir>] [--role primary|auxiliary] [--series-number <n>] [--series-folder <name>] [--mode replace-dicom|template-pixels] [--selection-mode exact|truncate] [--start <n>] [--refresh-dates] [--strip-segmentation] [--dst <directory>] [--out <file.drc>] [--project-name <name>]\n"
   );
 }
 
 function parseOptions(argv) {
   const options = {};
-  const booleanFlags = new Set(["strip-segmentation"]);
+  const booleanFlags = new Set(["refresh-dates", "strip-segmentation"]);
   for (let index = 0; index < argv.length; index += 1) {
     const token = argv[index];
     if (token === "--") {

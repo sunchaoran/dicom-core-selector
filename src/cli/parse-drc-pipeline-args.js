@@ -8,8 +8,10 @@ function parseDrcPipelineArgs(argv) {
     role: "primary",
     seriesNumber: "",
     seriesFolder: "",
+    mode: "replace-dicom",
     selectionMode: "truncate",
     startIndex: 0,
+    refreshDates: false,
     stripSegmentation: false,
     projectName: "",
     drcOut: "",
@@ -42,6 +44,10 @@ function parseDrcPipelineArgs(argv) {
       drcArgs.seriesFolder = requireValue(argv, ++index, token);
       continue;
     }
+    if (token === "--mode") {
+      drcArgs.mode = requireValue(argv, ++index, token);
+      continue;
+    }
     if (token === "--selection-mode") {
       drcArgs.selectionMode = requireValue(argv, ++index, token);
       continue;
@@ -51,6 +57,10 @@ function parseDrcPipelineArgs(argv) {
       if (!Number.isFinite(drcArgs.startIndex)) {
         throw new Error("Invalid value for --start");
       }
+      continue;
+    }
+    if (token === "--refresh-dates") {
+      drcArgs.refreshDates = true;
       continue;
     }
     if (token === "--strip-segmentation") {
