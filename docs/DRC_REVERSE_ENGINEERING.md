@@ -45,6 +45,39 @@
 
 样本的 footer 是索引表，里面既有 UTF-16BE 的名称表，也有一张可更新的文件记录表。
 
+### 名称表
+
+当前样本里，名称表条目可以稳定解析成：
+
+```text
+[BE16 id]
+[BE16 flags]
+[BE16 name_byte_length]
+[UTF-16BE name]
+[00 00 00 00 00 00]
+```
+
+已经确认的性质：
+
+- 名称表是单独的一段，能解析出 `198` 个名称条目
+- 名称字符串是 `UTF-16BE`
+- 条目之间除了标准 6 字节零尾，还有少量 `0/4/8` 字节间隙
+- 这些间隙看起来和目录分组或内部索引有关，但还没完全解出来
+- DICOM 文件名在名称表中的顺序不是切片顺序，也不是字典序
+- 这意味着名称表很可能服务于某种内部索引，而不只是“路径列表”
+
+当前样本里，名称表对应的逻辑树是：
+
+- `DICOM`
+- `DICOM/<series_uid>`
+- `145` 个 `.dcm`
+- `DICOM.xml`
+- `segmentation`
+- `segmentation/<series_uid>`
+- `23` 个分割目录，每个目录下一个 `mesh.ply`
+- `segmentation/.../project.xml`
+- `project.xml`
+
 当前已经确认记录表的单条记录是：
 
 ```text
@@ -53,6 +86,7 @@
 [BE64 logical_offset]
 [BE64 size]
 [BE64 0]
+[BE32 0]
 ```
 
 其中：
@@ -67,6 +101,19 @@
 - 顶层 `project.xml` 记录为 `offset=20 size=3202`
 - `segmentation/.../project.xml` 记录为 `offset=3238 size=27732`
 - 第一份 `mesh.ply` 记录为 `offset=30986 size=16064`
+- `DICOM/DICOM.xml` 记录为 `id=171 offset=16689383 size=71138`
+
+### 记录表排序
+
+当前样本里，`171` 条记录的 `id` 和内容顺序关系已经确认：
+
+- `id=1` 是顶层 `project.xml`
+- `id=2` 是 `segmentation/.../project.xml`
+- `id=3..25` 是 `23` 个 `mesh.ply`
+- `id=26..170` 是 `145` 个 DICOM 文件
+- `id=171` 是 `DICOM/DICOM.xml`
+
+记录表本身在 footer 里是按 `171 -> 1` 倒序存储的。
 
 ## 当前工具能做什么
 
@@ -74,12 +121,14 @@
 
 - `node ./bin/observed-drc.js unpack --src <file.drc> --dst <dir>`
 - `node ./bin/observed-drc.js pack --src <dir> --out <file.drc>`
+- `node ./bin/observed-drc.js inspect --src <file.drc> [--out <report.json>]`
 
 能力边界：
 
 - 可以把观察到的样本格式拆开
 - 可以从拆开的目录重新打包
 - 可以在打包时更新 footer 里的文件偏移和文件大小
+- 可以导出 footer 名称表、记录表和未解码尾部的结构化报告
 - 已经能对当前样本做字节级 round-trip
 
 ## 还没完全解出来的部分
@@ -87,6 +136,7 @@
 下面这些还不能宣称“泛化支持”：
 
 - footer 名称表里 `id` 的完整分配规则
+- 名称表里 `0/4/8` 字节间隙的完整语义
 - 不同病例/不同 `VitaWorks` 版本是否完全同构
 - 文件数量变化时，footer 名称表和记录表总数如何扩展
 - 没有 segmentation 的最小可接受 `.drc` 是什么
@@ -95,7 +145,7 @@
 
 - `template-backed packer`
 - 对当前观察到的样本结构有效
-- 适合作为进一步逆向的基础
+- 附带结构化 `inspect` 输出，适合作为进一步逆向的基础
 
 ## 对“普通 CT 生成 DRC”的现实边界
 
