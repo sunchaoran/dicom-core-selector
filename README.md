@@ -74,7 +74,7 @@
 - `src/utils/`
   - 纯工具函数
 - `bin/dicom-core-selector.js`
-  - npm bin 入口
+  - CLI bin 入口
 - `extract_core_dicom_series.js`
   - 兼容入口，保留旧脚本路径
 - `legacy/extract_core_dicom_series.py`
@@ -105,7 +105,7 @@ node ./extract_core_dicom_series.js \
 在项目目录执行：
 
 ```bash
-npm link
+pnpm link --global
 ```
 
 然后就可以：
@@ -214,7 +214,7 @@ console.log(result.retained.map((series) => ({
 ## 测试
 
 ```bash
-npm test
+pnpm test
 ```
 
 当前测试覆盖：
