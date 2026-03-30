@@ -2,7 +2,11 @@
 "use strict";
 
 const path = require("path");
-const { createObservedDrcFromOutput } = require("../src/drc/from-output");
+const {
+  createObservedDrcFromOutput,
+  DEFAULT_OBSERVED_TEMPLATE_ROOT,
+  DEFAULT_OUTPUT_ROOT,
+} = require("../src/drc/from-output");
 const {
   buildObservedStructureReport,
   packObservedDrc,
@@ -10,13 +14,6 @@ const {
   replaceObservedDrcDicom,
   unpackObservedDrc,
 } = require("../src/drc/observed-format");
-
-const DEFAULT_REPO_ROOT = path.resolve(__dirname, "..");
-const DEFAULT_OUTPUT_ROOT = path.join(DEFAULT_REPO_ROOT, "output");
-// This points at the currently observed unpacked VitaWorks sample used as the
-// working template for candidate generation. It is a convenience default, not
-// evidence that tmp_extract/node_unpack_v3 is a portable or canonical template.
-const DEFAULT_TEMPLATE_ROOT = path.join(DEFAULT_REPO_ROOT, "tmp_extract", "node_unpack_v3");
 
 function main(argv) {
   const [command, ...rest] = argv;
@@ -103,7 +100,7 @@ function main(argv) {
   if (command === "from-output") {
     const result = createObservedDrcFromOutput({
       outputRoot: options["output-root"] || DEFAULT_OUTPUT_ROOT,
-      template: options.template || DEFAULT_TEMPLATE_ROOT,
+      template: options.template || DEFAULT_OBSERVED_TEMPLATE_ROOT,
       role: options.role || "primary",
       seriesNumber: options["series-number"] || "",
       seriesFolder: options["series-folder"] || "",

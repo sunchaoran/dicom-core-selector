@@ -6,6 +6,10 @@ const path = require("path");
 const { folderName } = require("../utils/series");
 const { packObservedDrc, replaceObservedDrcDicom } = require("./observed-format");
 
+const DEFAULT_REPO_ROOT = path.resolve(__dirname, "../..");
+const DEFAULT_OUTPUT_ROOT = path.join(DEFAULT_REPO_ROOT, "output");
+const DEFAULT_OBSERVED_TEMPLATE_ROOT = path.join(DEFAULT_REPO_ROOT, "tmp_extract", "node_unpack_v3");
+
 function readOutputSummary(outputRoot) {
   const resolvedOutputRoot = path.resolve(outputRoot);
   const summaryPath = path.join(resolvedOutputRoot, "series_summary.json");
@@ -162,6 +166,8 @@ function createObservedDrcFromOutput({
 }
 
 module.exports = {
+  DEFAULT_OBSERVED_TEMPLATE_ROOT,
+  DEFAULT_OUTPUT_ROOT,
   buildDefaultCandidatePaths,
   createObservedDrcFromOutput,
   readOutputSummary,
