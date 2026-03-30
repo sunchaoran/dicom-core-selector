@@ -159,3 +159,23 @@ test("createObservedDrcFromOutput can strip segmentation references", (t) => {
   assert.doesNotMatch(projectXml, /<segmentation path=/);
   assert.doesNotMatch(projectXml, /<segments_display_order /);
 });
+
+test("createObservedDrcFromOutput can build a template-pixel candidate", (t) => {
+  const { output, template } = createWorkspace(t);
+  writeObservedTemplate(template);
+  writeOutputSummary(output);
+  writeObservedSourceDicomSeries(path.join(output, "CT_1.0mm_B30f_primary"));
+
+  const result = createObservedDrcFromOutput({
+    outputRoot: output,
+    template,
+    mode: "template-pixels",
+  });
+
+  assert.equal(result.mode, "template-pixels");
+  assert.equal(fs.existsSync(result.packed.outputPath), true);
+  assert.equal(
+    fs.existsSync(path.join(result.replacement.root, "_drc", "candidate-template-pixels.json")),
+    true
+  );
+});

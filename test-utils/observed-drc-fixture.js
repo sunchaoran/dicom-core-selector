@@ -34,8 +34,38 @@ function writeObservedTemplate(root) {
     path.join(root, "segmentation", "template-series", "project.xml"),
     Buffer.from('<?xml version="1.0" encoding="UTF-8"?>\r\n<project name="template-series"/>\r\n', "utf8")
   );
-  fs.writeFileSync(path.join(root, "template-series", "slot1.dcm"), Buffer.from("old-1", "utf8"));
-  fs.writeFileSync(path.join(root, "template-series", "slot2.dcm"), Buffer.from("old-2", "utf8"));
+  createDicomFile(path.join(root, "template-series", "slot1.dcm"), {
+    sopClassUID: CT_IMAGE_STORAGE_UID,
+    sopInstanceUID: "slot1",
+    studyInstanceUID: "template-study",
+    seriesInstanceUID: "template-series",
+    modality: "CT",
+    rows: 1,
+    columns: 1,
+    samplesPerPixel: 1,
+    photometricInterpretation: "MONOCHROME2",
+    bitsAllocated: 16,
+    bitsStored: 16,
+    highBit: 15,
+    pixelRepresentation: 0,
+    pixelData: Buffer.from([0x00, 0x00]),
+  });
+  createDicomFile(path.join(root, "template-series", "slot2.dcm"), {
+    sopClassUID: CT_IMAGE_STORAGE_UID,
+    sopInstanceUID: "slot2",
+    studyInstanceUID: "template-study",
+    seriesInstanceUID: "template-series",
+    modality: "CT",
+    rows: 1,
+    columns: 1,
+    samplesPerPixel: 1,
+    photometricInterpretation: "MONOCHROME2",
+    bitsAllocated: 16,
+    bitsStored: 16,
+    highBit: 15,
+    pixelRepresentation: 0,
+    pixelData: Buffer.from([0x01, 0x00]),
+  });
   fs.writeFileSync(
     path.join(root, "DICOM", "DICOM.xml"),
     Buffer.from(
@@ -102,6 +132,7 @@ function writeObservedTemplate(root) {
 
 function writeObservedSourceDicomSeries(root) {
   createDicomFile(path.join(root, "b.dcm"), {
+    imageType: "ORIGINAL\\PRIMARY\\AXIAL",
     patientName: "ZHONG^YUE^YING",
     patientId: "45629553",
     patientSex: "F",
@@ -122,10 +153,20 @@ function writeObservedSourceDicomSeries(root) {
     seriesNumber: "7",
     instanceNumber: "2",
     imagePositionPatient: "0\\0\\-180",
+    rows: 2,
+    columns: 2,
+    samplesPerPixel: 1,
+    photometricInterpretation: "MONOCHROME2",
+    bitsAllocated: 16,
+    bitsStored: 16,
+    highBit: 15,
+    pixelRepresentation: 0,
+    pixelData: Buffer.from([0x32, 0x00, 0x3c, 0x00, 0x46, 0x00, 0x50, 0x00]),
     sliceThickness: "1.0",
     convolutionKernel: "B30f",
   });
   createDicomFile(path.join(root, "a.dcm"), {
+    imageType: "ORIGINAL\\PRIMARY\\AXIAL",
     patientName: "ZHONG^YUE^YING",
     patientId: "45629553",
     patientSex: "F",
@@ -146,10 +187,20 @@ function writeObservedSourceDicomSeries(root) {
     seriesNumber: "7",
     instanceNumber: "1",
     imagePositionPatient: "0\\0\\-181",
+    rows: 2,
+    columns: 2,
+    samplesPerPixel: 1,
+    photometricInterpretation: "MONOCHROME2",
+    bitsAllocated: 16,
+    bitsStored: 16,
+    highBit: 15,
+    pixelRepresentation: 0,
+    pixelData: Buffer.from([0x0a, 0x00, 0x14, 0x00, 0x1e, 0x00, 0x28, 0x00]),
     sliceThickness: "1.0",
     convolutionKernel: "B30f",
   });
   createDicomFile(path.join(root, "c.dcm"), {
+    imageType: "ORIGINAL\\PRIMARY\\AXIAL",
     patientName: "ZHONG^YUE^YING",
     patientId: "45629553",
     patientSex: "F",
@@ -170,6 +221,15 @@ function writeObservedSourceDicomSeries(root) {
     seriesNumber: "7",
     instanceNumber: "3",
     imagePositionPatient: "0\\0\\-179",
+    rows: 2,
+    columns: 2,
+    samplesPerPixel: 1,
+    photometricInterpretation: "MONOCHROME2",
+    bitsAllocated: 16,
+    bitsStored: 16,
+    highBit: 15,
+    pixelRepresentation: 0,
+    pixelData: Buffer.from([0x5a, 0x00, 0x64, 0x00, 0x6e, 0x00, 0x78, 0x00]),
     sliceThickness: "1.0",
     convolutionKernel: "B30f",
   });

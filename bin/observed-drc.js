@@ -12,6 +12,7 @@ const {
   packObservedDrc,
   parseObservedDrc,
   replaceObservedDrcDicom,
+  replaceObservedDrcTemplatePixels,
   unpackObservedDrc,
 } = require("../src/drc/observed-format");
 
@@ -98,6 +99,40 @@ function main(argv) {
     return;
   }
 
+  if (command === "replace-template-pixels") {
+    if (!options.template || !options["dicom-src"] || !options.dst) {
+      throw new Error(
+        "Usage: observed-drc.js replace-template-pixels --template <unpacked-template-dir> --dicom-src <directory> --dst <directory> [--selection-mode exact|truncate] [--start <n>] [--out <file.drc>]"
+      );
+    }
+
+    const replacement = replaceObservedDrcTemplatePixels({
+      template: options.template,
+      dicomSrc: options["dicom-src"],
+      dst: options.dst,
+      selectionMode: options["selection-mode"] || "truncate",
+      startIndex: options.start ? parseIntegerOption(options.start, "--start") : 0,
+    });
+
+    let outputLine = `Prepared template-pixel candidate at ${path.resolve(replacement.root)} using ${replacement.selectedDicomCount}/${replacement.sourceDicomCount} source DICOM files`;
+    if (replacement.truncated) {
+      outputLine += " (truncated)";
+    }
+    process.stdout.write(`${outputLine}\n`);
+    process.stdout.write(`Selection report: ${path.resolve(replacement.reportPath)}\n`);
+
+    if (options.out) {
+      const packed = packObservedDrc({
+        src: replacement.root,
+        out: options.out,
+      });
+      process.stdout.write(
+        `Packed candidate into ${path.resolve(packed.outputPath)} (${packed.byteLength} bytes)\n`
+      );
+    }
+    return;
+  }
+
   if (command === "from-output") {
     const result = createObservedDrcFromOutput({
       outputRoot: options["output-root"] || DEFAULT_OUTPUT_ROOT,
@@ -105,6 +140,7 @@ function main(argv) {
       role: options.role || "primary",
       seriesNumber: options["series-number"] || "",
       seriesFolder: options["series-folder"] || "",
+      mode: options.mode || "replace-dicom",
       selectionMode: options["selection-mode"] || "truncate",
       startIndex: options.start ? parseIntegerOption(options.start, "--start") : 0,
       dst: options.dst || "",
@@ -127,7 +163,8 @@ function main(argv) {
       "  observed-drc.js pack --src <directory> --out <file.drc>\n" +
       "  observed-drc.js inspect --src <file.drc> [--out <report.json>]\n" +
       "  observed-drc.js replace-dicom --template <unpacked-template-dir> --dicom-src <directory> --dst <directory> [--selection-mode exact|truncate] [--start <n>] [--project-name <name>] [--strip-segmentation] [--out <file.drc>]\n" +
-      "  observed-drc.js from-output [--output-root <directory>] [--template <unpacked-template-dir>] [--role primary|auxiliary] [--series-number <n>] [--series-folder <name>] [--selection-mode exact|truncate] [--start <n>] [--strip-segmentation] [--dst <directory>] [--out <file.drc>] [--project-name <name>]\n"
+      "  observed-drc.js replace-template-pixels --template <unpacked-template-dir> --dicom-src <directory> --dst <directory> [--selection-mode exact|truncate] [--start <n>] [--out <file.drc>]\n" +
+      "  observed-drc.js from-output [--output-root <directory>] [--template <unpacked-template-dir>] [--role primary|auxiliary] [--series-number <n>] [--series-folder <name>] [--mode replace-dicom|template-pixels] [--selection-mode exact|truncate] [--start <n>] [--strip-segmentation] [--dst <directory>] [--out <file.drc>] [--project-name <name>]\n"
   );
 }
 

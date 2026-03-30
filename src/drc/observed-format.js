@@ -885,6 +885,91 @@ function stripObservedSegmentationReferences(projectXmlBuffer) {
   return Buffer.from(`${keptLines.join(eol)}${eol}`, "utf8");
 }
 
+function readObservedDicomPixelLayout(data) {
+  if (data.length < 132 || data.toString("ascii", 128, 132) !== "DICM") {
+    throw new Error("Expected a DICOM Part 10 file.");
+  }
+
+  let offset = 132;
+  let transferSyntax = DEFAULT_TRANSFER_SYNTAX;
+  while (offset + 8 <= data.length) {
+    const group = data.readUInt16LE(offset);
+    const element = data.readUInt16LE(offset + 2);
+    if (group !== 0x0002) {
+      break;
+    }
+
+    const vr = data.toString("ascii", offset + 4, offset + 6);
+    const { length, valueStart, nextOffset } = readDicomExplicitLength(data, offset, vr, true);
+    if (group === 0x0002 && element === 0x0010) {
+      transferSyntax = trimBinaryString(data.subarray(valueStart, valueStart + length));
+    }
+    offset = nextOffset;
+  }
+
+  if (transferSyntax !== DEFAULT_TRANSFER_SYNTAX) {
+    throw new Error(
+      `Observed template-pixel replacement currently only supports ${DEFAULT_TRANSFER_SYNTAX}, got ${transferSyntax}.`
+    );
+  }
+
+  let rows = 0;
+  let columns = 0;
+  let pixelOffset = -1;
+  let pixelLength = -1;
+  while (offset + 8 <= data.length) {
+    const group = data.readUInt16LE(offset);
+    const element = data.readUInt16LE(offset + 2);
+    const vr = data.toString("ascii", offset + 4, offset + 6);
+    const { length, valueStart, nextOffset } = readDicomExplicitLength(data, offset, vr, true);
+
+    if (group === 0x0028 && element === 0x0010) {
+      rows = data.readUInt16LE(valueStart);
+    } else if (group === 0x0028 && element === 0x0011) {
+      columns = data.readUInt16LE(valueStart);
+    } else if (group === 0x7fe0 && element === 0x0010) {
+      pixelOffset = valueStart;
+      pixelLength = length;
+      break;
+    }
+
+    offset = nextOffset;
+  }
+
+  if (!rows || !columns || pixelOffset < 0 || pixelLength < 0) {
+    throw new Error("Unable to read DICOM rows, columns, and pixel data layout.");
+  }
+
+  return {
+    rows,
+    columns,
+    pixelOffset,
+    pixelLength,
+    transferSyntax,
+  };
+}
+
+function resampleObservedPixelData16(sourcePixels, sourceRows, sourceColumns, targetRows, targetColumns) {
+  const result = Buffer.alloc(targetRows * targetColumns * 2);
+  for (let y = 0; y < targetRows; y += 1) {
+    const sourceY = Math.min(
+      sourceRows - 1,
+      Math.floor(((y + 0.5) * sourceRows) / targetRows)
+    );
+    for (let x = 0; x < targetColumns; x += 1) {
+      const sourceX = Math.min(
+        sourceColumns - 1,
+        Math.floor(((x + 0.5) * sourceColumns) / targetColumns)
+      );
+      const sourceIndex = (sourceY * sourceColumns + sourceX) * 2;
+      const targetIndex = (y * targetColumns + x) * 2;
+      result[targetIndex] = sourcePixels[sourceIndex];
+      result[targetIndex + 1] = sourcePixels[sourceIndex + 1];
+    }
+  }
+  return result;
+}
+
 function replaceObservedDrcDicom({
   template,
   dicomSrc,
@@ -989,6 +1074,113 @@ function replaceObservedDrcDicom({
   };
   const reportPath = path.join(dstRoot, "_drc", "candidate-dicom-replacement.json");
   fs.writeFileSync(reportPath, Buffer.from(`${JSON.stringify(selectionReport, null, 2)}\n`, "utf8"));
+
+  return {
+    root: dstRoot,
+    reportPath,
+    sourceDicomCount: sourceRecords.length,
+    selectedDicomCount: selectedRecords.length,
+    templateDicomCount: templateDicomEntries.length,
+    truncated: selectionMode === "truncate" && sourceRecords.length !== selectedRecords.length,
+  };
+}
+
+function replaceObservedDrcTemplatePixels({
+  template,
+  dicomSrc,
+  dst,
+  selectionMode = "truncate",
+  startIndex = 0,
+}) {
+  const templateRoot = path.resolve(template);
+  const dstRoot = path.resolve(dst);
+  if (fs.existsSync(dstRoot)) {
+    throw new Error(`Destination already exists: ${dstRoot}`);
+  }
+
+  const manifestPath = path.join(templateRoot, "_drc", "manifest.json");
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+  if (manifest.format !== "vitaworks-observed-v1") {
+    throw new Error(`Unsupported manifest format: ${manifest.format}`);
+  }
+
+  const templateDicomEntries = manifest.files.filter((entry) => entry.type === "dcm");
+  if (templateDicomEntries.length === 0) {
+    throw new Error("Observed template is missing DICOM payload entries.");
+  }
+
+  const sourceRecords = listSortedSourceDicomRecords(dicomSrc);
+  if (sourceRecords.length === 0) {
+    throw new Error(`No DICOM Part 10 files found under ${path.resolve(dicomSrc)}.`);
+  }
+
+  const selectedRecords = selectSourceDicomRecords(
+    sourceRecords,
+    templateDicomEntries.length,
+    selectionMode,
+    startIndex
+  );
+
+  // Important reverse-engineering finding:
+  // VitaWorks accepts in-place pixel edits when each template DICOM keeps the same
+  // byte length, but rejects otherwise-valid candidates once a slot grows or shrinks.
+  // This path therefore preserves the template DICOM layout and overwrites only
+  // PixelData after resampling source slices into the template dimensions.
+  fs.cpSync(templateRoot, dstRoot, {
+    recursive: true,
+    force: false,
+    errorOnExist: true,
+  });
+
+  for (let index = 0; index < templateDicomEntries.length; index += 1) {
+    const templatePath = path.join(dstRoot, templateDicomEntries[index].path);
+    const templateData = fs.readFileSync(templatePath);
+    const sourceData = fs.readFileSync(selectedRecords[index].path);
+
+    const templateLayout = readObservedDicomPixelLayout(templateData);
+    const sourceLayout = readObservedDicomPixelLayout(sourceData);
+    const sourcePixels = sourceData.subarray(
+      sourceLayout.pixelOffset,
+      sourceLayout.pixelOffset + sourceLayout.pixelLength
+    );
+    const resizedPixels = resampleObservedPixelData16(
+      sourcePixels,
+      sourceLayout.rows,
+      sourceLayout.columns,
+      templateLayout.rows,
+      templateLayout.columns
+    );
+
+    if (resizedPixels.length !== templateLayout.pixelLength) {
+      throw new Error(
+        `Template pixel slot mismatch for ${templateDicomEntries[index].path}: ` +
+          `${resizedPixels.length} vs ${templateLayout.pixelLength}`
+      );
+    }
+
+    resizedPixels.copy(templateData, templateLayout.pixelOffset);
+    fs.writeFileSync(templatePath, templateData);
+  }
+
+  const report = {
+    format: "vitaworks-observed-template-pixels-v1",
+    templateRoot,
+    dicomSourceRoot: path.resolve(dicomSrc),
+    selectionMode,
+    startIndex,
+    templateDicomCount: templateDicomEntries.length,
+    availableSourceDicomCount: sourceRecords.length,
+    selectedSourceFiles: selectedRecords.map((record, index) => ({
+      slot: index,
+      sourcePath: record.path,
+      templatePath: templateDicomEntries[index].path,
+      instanceNumber: record.instanceNumber,
+      imagePositionPatient: record.imagePositionPatient,
+      seriesInstanceUID: record.seriesInstanceUID,
+    })),
+  };
+  const reportPath = path.join(dstRoot, "_drc", "candidate-template-pixels.json");
+  fs.writeFileSync(reportPath, Buffer.from(`${JSON.stringify(report, null, 2)}\n`, "utf8"));
 
   return {
     root: dstRoot,
@@ -1202,6 +1394,7 @@ module.exports = {
   parseObservedFooterRecordEntries,
   parseObservedFooterStructure,
   replaceObservedDrcDicom,
+  replaceObservedDrcTemplatePixels,
   stripObservedSegmentationReferences,
   unpackObservedDrc,
 };

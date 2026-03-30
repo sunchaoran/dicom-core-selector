@@ -4,7 +4,11 @@ const fs = require("fs");
 const path = require("path");
 
 const { folderName } = require("../utils/series");
-const { packObservedDrc, replaceObservedDrcDicom } = require("./observed-format");
+const {
+  packObservedDrc,
+  replaceObservedDrcDicom,
+  replaceObservedDrcTemplatePixels,
+} = require("./observed-format");
 
 const DEFAULT_REPO_ROOT = path.resolve(__dirname, "../..");
 const DEFAULT_OUTPUT_ROOT = path.join(DEFAULT_REPO_ROOT, "output");
@@ -110,6 +114,7 @@ function createObservedDrcFromOutput({
   role = "primary",
   seriesNumber = "",
   seriesFolder = "",
+  mode = "replace-dicom",
   selectionMode = "truncate",
   startIndex = 0,
   stripSegmentation = false,
@@ -141,15 +146,24 @@ function createObservedDrcFromOutput({
   const drcFile = candidatePaths.drcFile;
   const resolvedProjectName = projectName || path.basename(drcFile);
 
-  const replacement = replaceObservedDrcDicom({
-    template: templateRoot,
-    dicomSrc,
-    dst: unpackDir,
-    selectionMode,
-    startIndex,
-    projectName: resolvedProjectName,
-    stripSegmentation,
-  });
+  const replacement =
+    mode === "template-pixels"
+      ? replaceObservedDrcTemplatePixels({
+          template: templateRoot,
+          dicomSrc,
+          dst: unpackDir,
+          selectionMode,
+          startIndex,
+        })
+      : replaceObservedDrcDicom({
+          template: templateRoot,
+          dicomSrc,
+          dst: unpackDir,
+          selectionMode,
+          startIndex,
+          projectName: resolvedProjectName,
+          stripSegmentation,
+        });
   const packed = packObservedDrc({
     src: unpackDir,
     out: drcFile,
@@ -159,6 +173,7 @@ function createObservedDrcFromOutput({
     outputRoot: summaryInfo.outputRoot,
     summaryPath: summaryInfo.summaryPath,
     templateRoot,
+    mode,
     selectedSeries,
     selectedFolder,
     dicomSrc,

@@ -4,6 +4,7 @@ const fs = require("fs");
 const path = require("path");
 
 const TRANSFER_SYNTAX_EXPLICIT_VR_LITTLE_ENDIAN = "1.2.840.10008.1.2.1";
+const LONG_VR = new Set(["OB", "OD", "OF", "OL", "OW", "SQ", "UC", "UR", "UT", "UN"]);
 
 function createDicomFile(filePath, fields = {}) {
   const metaParts = [];
@@ -24,6 +25,7 @@ function createDicomFile(filePath, fields = {}) {
   ];
 
   const definitions = [
+    [0x0008, 0x0008, "CS", "imageType"],
     [0x0008, 0x0016, "UI", "sopClassUID"],
     [0x0008, 0x0018, "UI", "sopInstanceUID"],
     [0x0008, 0x0020, "DA", "studyDate"],
@@ -46,8 +48,14 @@ function createDicomFile(filePath, fields = {}) {
     [0x0020, 0x0011, "IS", "seriesNumber"],
     [0x0020, 0x0013, "IS", "instanceNumber"],
     [0x0020, 0x0032, "DS", "imagePositionPatient"],
+    [0x0028, 0x0002, "US", "samplesPerPixel"],
+    [0x0028, 0x0004, "CS", "photometricInterpretation"],
     [0x0028, 0x0010, "US", "rows"],
     [0x0028, 0x0011, "US", "columns"],
+    [0x0028, 0x0100, "US", "bitsAllocated"],
+    [0x0028, 0x0101, "US", "bitsStored"],
+    [0x0028, 0x0102, "US", "highBit"],
+    [0x0028, 0x0103, "US", "pixelRepresentation"],
   ];
 
   for (const [group, element, vr, key] of definitions) {
@@ -57,12 +65,25 @@ function createDicomFile(filePath, fields = {}) {
     parts.push(encodeElement(group, element, vr, fields[key]));
   }
 
+  if (fields.pixelData !== undefined && fields.pixelData !== null) {
+    parts.push(encodeElement(0x7fe0, 0x0010, "OW", fields.pixelData));
+  }
+
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   fs.writeFileSync(filePath, Buffer.concat(parts));
 }
 
 function encodeElement(group, element, vr, value) {
   const payload = encodeValue(vr, value);
+  if (LONG_VR.has(vr)) {
+    const header = Buffer.alloc(12);
+    header.writeUInt16LE(group, 0);
+    header.writeUInt16LE(element, 2);
+    header.write(vr, 4, 2, "ascii");
+    header.writeUInt32LE(payload.length, 8);
+    return Buffer.concat([header, payload]);
+  }
+
   const header = Buffer.alloc(8);
   header.writeUInt16LE(group, 0);
   header.writeUInt16LE(element, 2);
@@ -76,6 +97,13 @@ function encodeValue(vr, value) {
     const buffer = Buffer.alloc(2);
     buffer.writeUInt16LE(Number(value), 0);
     return buffer;
+  }
+
+  if (Buffer.isBuffer(value)) {
+    if (value.length % 2 === 0) {
+      return value;
+    }
+    return Buffer.concat([value, Buffer.from([0x00])]);
   }
 
   const buffer = Buffer.from(String(value), "utf8");

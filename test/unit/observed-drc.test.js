@@ -8,6 +8,7 @@ const test = require("node:test");
 
 const {
   replaceObservedDrcDicom,
+  replaceObservedDrcTemplatePixels,
   stripObservedSegmentationReferences,
 } = require("../../src/drc/observed-format");
 const { writeObservedSourceDicomSeries, writeObservedTemplate } = require("../../test-utils/observed-drc-fixture");
@@ -79,6 +80,36 @@ function trimValue(buffer) {
   return buffer.subarray(0, end).toString("utf8");
 }
 
+function readPixelData(filePath) {
+  const data = fs.readFileSync(filePath);
+  const longVr = new Set(["OB", "OD", "OF", "OL", "OW", "SQ", "UC", "UR", "UT", "UN"]);
+  let offset = 132;
+
+  while (offset + 8 <= data.length) {
+    const group = data.readUInt16LE(offset);
+    if (group !== 0x0002) {
+      break;
+    }
+    const vr = data.toString("ascii", offset + 4, offset + 6);
+    const length = longVr.has(vr) ? data.readUInt32LE(offset + 8) : data.readUInt16LE(offset + 6);
+    offset += (longVr.has(vr) ? 12 : 8) + length;
+  }
+
+  while (offset + 8 <= data.length) {
+    const group = data.readUInt16LE(offset);
+    const element = data.readUInt16LE(offset + 2);
+    const vr = data.toString("ascii", offset + 4, offset + 6);
+    const length = longVr.has(vr) ? data.readUInt32LE(offset + 8) : data.readUInt16LE(offset + 6);
+    const valueStart = offset + (longVr.has(vr) ? 12 : 8);
+    if (group === 0x7fe0 && element === 0x0010) {
+      return Buffer.from(data.subarray(valueStart, valueStart + length));
+    }
+    offset = valueStart + length;
+  }
+
+  throw new Error(`PixelData not found in ${filePath}`);
+}
+
 test("replaceObservedDrcDicom copies selected DICOM files and rebuilds DICOM.xml", (t) => {
   const { template, source, candidate } = createWorkspace(t);
   writeObservedTemplate(template);
@@ -147,6 +178,35 @@ test("replaceObservedDrcDicom rejects exact mode count mismatches", (t) => {
       }),
     /Expected exactly 2 source DICOM files, found 3/
   );
+});
+
+test("replaceObservedDrcTemplatePixels preserves template slot sizes while replacing pixels", (t) => {
+  const { template, source, candidate } = createWorkspace(t);
+  writeObservedTemplate(template);
+  writeObservedSourceDicomSeries(source);
+
+  const beforeSlot1Size = fs.statSync(path.join(template, "template-series", "slot1.dcm")).size;
+  const beforeSlot2Size = fs.statSync(path.join(template, "template-series", "slot2.dcm")).size;
+
+  const result = replaceObservedDrcTemplatePixels({
+    template,
+    dicomSrc: source,
+    dst: candidate,
+    selectionMode: "truncate",
+  });
+
+  assert.equal(result.selectedDicomCount, 2);
+  assert.equal(result.truncated, true);
+  assert.equal(fs.statSync(path.join(candidate, "template-series", "slot1.dcm")).size, beforeSlot1Size);
+  assert.equal(fs.statSync(path.join(candidate, "template-series", "slot2.dcm")).size, beforeSlot2Size);
+  assert.deepEqual(readPixelData(path.join(candidate, "template-series", "slot1.dcm")), Buffer.from([0x28, 0x00]));
+  assert.deepEqual(readPixelData(path.join(candidate, "template-series", "slot2.dcm")), Buffer.from([0x50, 0x00]));
+
+  const report = JSON.parse(
+    fs.readFileSync(path.join(candidate, "_drc", "candidate-template-pixels.json"), "utf8")
+  );
+  assert.equal(report.format, "vitaworks-observed-template-pixels-v1");
+  assert.equal(report.selectedSourceFiles.length, 2);
 });
 
 test("stripObservedSegmentationReferences removes top-level segmentation links", () => {
