@@ -4,6 +4,8 @@
 /input/
 /output/
 /output_*/
+/extracted/
+/tmp_extract/
 
 # Local package artifacts
 /node_modules/
