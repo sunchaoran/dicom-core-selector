@@ -4,9 +4,10 @@ const fs = require("fs");
 const path = require("path");
 
 const HEADER_SIZE = 0x1024;
-const FOOTER_RECORD_SIZE = 32;
+const FOOTER_RECORD_SIZE = 36;
 const SEPARATOR_SIZE = 16;
 const LOGICAL_OFFSET_BASE = 0x1010;
+const FOOTER_ROOT_PREFIX_SIZE = 10;
 const XML_DECL = Buffer.from('<?xml version="1.0" encoding="UTF-8"?>');
 const PLY_MAGIC = Buffer.from("ply\nformat binary_little_endian 1.0\n");
 const DICM_MAGIC = Buffer.from("DICM");
@@ -71,7 +72,178 @@ function parsePlyChunkSize(buffer, start, limit) {
 }
 
 function readUtf16BeString(buffer, start, byteLength) {
-  return buffer.subarray(start, start + byteLength).toString("utf16be");
+  const slice = buffer.subarray(start, start + byteLength);
+  const swapped = Buffer.alloc(slice.length);
+  for (let index = 0; index < slice.length; index += 2) {
+    swapped[index] = slice[index + 1];
+    swapped[index + 1] = slice[index];
+  }
+  return swapped.toString("utf16le");
+}
+
+function isReadableFooterName(name) {
+  return [...name].every((character) => {
+    const code = character.codePointAt(0);
+    return (
+      (code >= 32 && code < 127) ||
+      (code >= 0x4e00 && code <= 0x9fff) ||
+      " ._-/:" .includes(character)
+    );
+  });
+}
+
+function parseObservedFooterNameEntries(footer, options = {}) {
+  const maxOffsetExclusive = options.maxOffsetExclusive ?? footer.length;
+  const candidates = [];
+  for (let offset = 0; offset + 12 <= footer.length; offset += 2) {
+    const nameByteLength = footer.readUInt16BE(offset + 4);
+    if (nameByteLength <= 0 || nameByteLength % 2 !== 0) {
+      continue;
+    }
+
+    const nameStart = offset + 6;
+    const trailerStart = nameStart + nameByteLength;
+    if (trailerStart + 6 > maxOffsetExclusive) {
+      continue;
+    }
+
+    const trailer = footer.subarray(trailerStart, trailerStart + 6);
+    if (!trailer.equals(Buffer.alloc(6))) {
+      continue;
+    }
+
+    const name = readUtf16BeString(footer, nameStart, nameByteLength);
+    if (!name || !isReadableFooterName(name)) {
+      continue;
+    }
+
+    candidates.push({
+      offset,
+      id: footer.readUInt16BE(offset),
+      flags: footer.readUInt16BE(offset + 2),
+      nameByteLength,
+      name,
+    });
+  }
+
+  candidates.sort((left, right) => left.offset - right.offset);
+
+  const entries = [];
+  let nextAllowedOffset = -1;
+  for (const candidate of candidates) {
+    if (candidate.offset < nextAllowedOffset) {
+      continue;
+    }
+
+    entries.push(candidate);
+    nextAllowedOffset = candidate.offset + 6 + candidate.nameByteLength;
+  }
+
+  for (let index = 0; index < entries.length; index += 1) {
+    const entry = entries[index];
+    const baseLength = 6 + entry.nameByteLength + 6;
+    const nextOffset = entries[index + 1] ? entries[index + 1].offset : null;
+    entry.baseLength = baseLength;
+    entry.gapAfter = nextOffset === null ? 0 : nextOffset - (entry.offset + baseLength);
+    entry.totalLength = baseLength + entry.gapAfter;
+    entry.kind = /\.(dcm|xml|ply)$/i.test(entry.name) ? "file" : "directory";
+  }
+
+  return entries;
+}
+
+function parseObservedFooterRecordEntries(footer, recordTableStart, recordTableEnd) {
+  const entries = [];
+  for (let offset = recordTableStart; offset < recordTableEnd; offset += FOOTER_RECORD_SIZE) {
+    entries.push({
+      offset,
+      id: footer.readUInt32BE(offset),
+      flags: footer.readUInt32BE(offset + 4),
+      logicalOffset: Number(footer.readBigUInt64BE(offset + 8)),
+      size: Number(footer.readBigUInt64BE(offset + 16)),
+      reserved: Number(footer.readBigUInt64BE(offset + 24)),
+      reservedTail: footer.readUInt32BE(offset + 32),
+    });
+  }
+  return entries;
+}
+
+function parseObservedFooterStructure(footer, footerRecordOffsets = []) {
+  const recordTableStart = footerRecordOffsets.length > 0 ? Math.min(...footerRecordOffsets) : null;
+  const recordTableEnd = footerRecordOffsets.length > 0 ? Math.max(...footerRecordOffsets) + FOOTER_RECORD_SIZE : null;
+  const nameEntries = parseObservedFooterNameEntries(footer, {
+    maxOffsetExclusive: recordTableStart ?? footer.length,
+  });
+  if (nameEntries.length === 0) {
+    throw new Error("Unable to decode footer name entries.");
+  }
+
+  const nameSectionEnd = nameEntries.at(-1).offset + nameEntries.at(-1).baseLength;
+
+  const recordEntries =
+    recordTableStart === null || recordTableEnd === null
+      ? []
+      : parseObservedFooterRecordEntries(footer, recordTableStart, recordTableEnd);
+
+  return {
+    rootPrefixSize: FOOTER_ROOT_PREFIX_SIZE,
+    rootPrefixHex: footer.subarray(0, FOOTER_ROOT_PREFIX_SIZE).toString("hex"),
+    nameEntries,
+    nameSectionEnd,
+    recordHeaderStart: nameSectionEnd,
+    recordHeaderEnd: recordTableStart,
+    recordHeaderHex:
+      recordTableStart === null ? "" : footer.subarray(nameSectionEnd, recordTableStart).toString("hex"),
+    recordTableStart,
+    recordTableEnd,
+    recordEntries,
+    tailStart: recordTableEnd,
+    tailHex: recordTableEnd === null ? "" : footer.subarray(recordTableEnd).toString("hex"),
+    tailByteLength: recordTableEnd === null ? 0 : footer.length - recordTableEnd,
+  };
+}
+
+function buildObservedStructureReport(parsed) {
+  const footerStructure = parseObservedFooterStructure(
+    parsed.footer,
+    parsed.chunkDescriptors.map((chunk) => chunk.footerRecordOffset)
+  );
+
+  return {
+    headerSize: parsed.header.length,
+    footerSize: parsed.footer.length,
+    chunkCount: parsed.chunkDescriptors.length,
+    fileTypeCounts: countBy(parsed.chunkDescriptors, (chunk) => chunk.type),
+    footer: {
+      nameEntryCount: footerStructure.nameEntries.length,
+      nameGapCounts: countBy(footerStructure.nameEntries, (entry) => String(entry.gapAfter)),
+      recordCount: footerStructure.recordEntries.length,
+      recordIdRange: {
+        min: Math.min(...footerStructure.recordEntries.map((entry) => entry.id)),
+        max: Math.max(...footerStructure.recordEntries.map((entry) => entry.id)),
+      },
+      recordHeaderByteLength:
+        footerStructure.recordTableStart === null ? 0 : footerStructure.recordTableStart - footerStructure.nameSectionEnd,
+      tailByteLength: footerStructure.tailByteLength,
+    },
+    chunks: parsed.chunkDescriptors.map((chunk) => ({
+      type: chunk.type,
+      path: chunk.path,
+      storedOffset: chunk.storedOffset,
+      storedSize: chunk.storedSize,
+      footerRecordOffset: chunk.footerRecordOffset,
+      footerRecordId: parsed.footer.readUInt32BE(chunk.footerRecordOffset),
+    })),
+    footerStructure,
+  };
+}
+
+function countBy(items, getKey) {
+  return items.reduce((result, item) => {
+    const key = getKey(item);
+    result[key] = (result[key] ?? 0) + 1;
+    return result;
+  }, {});
 }
 
 function parseObservedDrc(srcPath) {
@@ -176,11 +348,14 @@ function parseObservedDrc(srcPath) {
     findFooterRecordOffset(footer, chunk.storedOffset, chunk.storedSize)
   );
 
+  const footerStructure = parseObservedFooterStructure(footer, footerRecordPositions);
+
   return {
     buffer,
     header,
     footer,
     footerStart,
+    footerStructure,
     chunkDescriptors: chunkDescriptors.map((chunk, index) => ({
       ...chunk,
       footerRecordOffset: footerRecordPositions[index],
@@ -243,7 +418,8 @@ function findFooterRecordOffset(footer, storedOffset, storedSize) {
       recordStart >= 0 &&
       recordStart + FOOTER_RECORD_SIZE <= footer.length &&
       footer.subarray(hit + 8, hit + 16).equals(sizeBytes) &&
-      footer.subarray(hit + 16, hit + 24).equals(Buffer.alloc(8))
+      footer.subarray(hit + 16, hit + 24).equals(Buffer.alloc(8)) &&
+      footer.subarray(hit + 24, hit + 28).equals(Buffer.alloc(4))
     ) {
       matches.push(recordStart);
     }
@@ -281,12 +457,17 @@ function unpackObservedDrc({ src, dst }) {
   ensureDir(metaDir);
   writeFile(path.join(metaDir, "header.bin"), parsed.header);
   writeFile(path.join(metaDir, "footer.bin"), parsed.footer);
+  writeFile(
+    path.join(metaDir, "footer-structure.json"),
+    Buffer.from(`${JSON.stringify(buildObservedStructureReport(parsed).footerStructure, null, 2)}\n`, "utf8")
+  );
 
   const manifest = {
     format: "vitaworks-observed-v1",
     sourcePath: path.resolve(src),
     headerFile: "_drc/header.bin",
     footerFile: "_drc/footer.bin",
+    footerStructureFile: "_drc/footer-structure.json",
     headerSize: HEADER_SIZE,
     separatorSize: SEPARATOR_SIZE,
     files: parsed.chunkDescriptors.map((chunk) => ({
@@ -364,11 +545,16 @@ function buildSeparator(nextPayloadSize) {
 }
 
 module.exports = {
+  FOOTER_ROOT_PREFIX_SIZE,
   HEADER_SIZE,
   LOGICAL_OFFSET_BASE,
   SEPARATOR_SIZE,
+  buildObservedStructureReport,
   buildObservedChunkPaths,
   packObservedDrc,
   parseObservedDrc,
+  parseObservedFooterNameEntries,
+  parseObservedFooterRecordEntries,
+  parseObservedFooterStructure,
   unpackObservedDrc,
 };

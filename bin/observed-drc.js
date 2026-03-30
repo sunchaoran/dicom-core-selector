@@ -2,7 +2,7 @@
 "use strict";
 
 const path = require("path");
-const { packObservedDrc, unpackObservedDrc } = require("../src/drc/observed-format");
+const { buildObservedStructureReport, packObservedDrc, parseObservedDrc, unpackObservedDrc } = require("../src/drc/observed-format");
 
 function main(argv) {
   const [command, ...rest] = argv;
@@ -36,10 +36,26 @@ function main(argv) {
     return;
   }
 
+  if (command === "inspect") {
+    if (!options.src) {
+      throw new Error("Usage: observed-drc.js inspect --src <file.drc> [--out <report.json>]");
+    }
+    const parsed = parseObservedDrc(options.src);
+    const report = buildObservedStructureReport(parsed);
+    if (options.out) {
+      require("fs").writeFileSync(path.resolve(options.out), `${JSON.stringify(report, null, 2)}\n`);
+      process.stdout.write(`Wrote structure report to ${path.resolve(options.out)}\n`);
+      return;
+    }
+    process.stdout.write(renderSummary(report));
+    return;
+  }
+
   throw new Error(
     "Usage:\n" +
       "  observed-drc.js unpack --src <file.drc> --dst <directory>\n" +
-      "  observed-drc.js pack --src <directory> --out <file.drc>\n"
+      "  observed-drc.js pack --src <directory> --out <file.drc>\n" +
+      "  observed-drc.js inspect --src <file.drc> [--out <report.json>]\n"
   );
 }
 
@@ -59,6 +75,31 @@ function parseOptions(argv) {
     index += 1;
   }
   return options;
+}
+
+function renderSummary(report) {
+  const lines = [];
+  lines.push(`header_size=${report.headerSize}`);
+  lines.push(`footer_size=${report.footerSize}`);
+  lines.push(`chunk_count=${report.chunkCount}`);
+  lines.push(`file_type_counts=${JSON.stringify(report.fileTypeCounts)}`);
+  lines.push(`footer.name_entry_count=${report.footer.nameEntryCount}`);
+  lines.push(`footer.name_gap_counts=${JSON.stringify(report.footer.nameGapCounts)}`);
+  lines.push(`footer.record_count=${report.footer.recordCount}`);
+  lines.push(`footer.record_id_range=${report.footer.recordIdRange.min}-${report.footer.recordIdRange.max}`);
+  lines.push(`footer.record_header_bytes=${report.footer.recordHeaderByteLength}`);
+  lines.push(`footer.tail_bytes=${report.footer.tailByteLength}`);
+  lines.push("");
+  lines.push("first_name_entries:");
+  for (const entry of report.footerStructure.nameEntries.slice(0, 8)) {
+    lines.push(`  ${entry.offset}: id=${entry.id} gap=${entry.gapAfter} ${entry.name}`);
+  }
+  lines.push("");
+  lines.push("last_name_entries:");
+  for (const entry of report.footerStructure.nameEntries.slice(-8)) {
+    lines.push(`  ${entry.offset}: id=${entry.id} gap=${entry.gapAfter} ${entry.name}`);
+  }
+  return `${lines.join("\n")}\n`;
 }
 
 if (require.main === module) {
