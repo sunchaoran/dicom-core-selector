@@ -2,7 +2,9 @@
 
 一个面向医院 DICOM 导出目录的 Node.js CLI 工具，用来筛出更适合三维重建和薄层阅片的核心 CT 序列。
 
-这个项目来自一次实际的医院光盘整理需求，目标是把混杂在一起的 DICOM 数据、Windows 查看器、定位片、厚层重建和 SR 报告中，提取出真正适合后续导入 `3D Slicer` 或其他跨平台工具的薄层 CT 数据。
+这个项目来自一次实际的医院光盘整理需求，目标是把混杂在一起的 DICOM 数据、Windows 查看器、定位片、厚层重建和 SR 报告中，提取出真正适合后续导入 [3D Slicer](https://github.com/Slicer/Slicer) 或其他跨平台工具的薄层 CT 数据。
+
+筛选后的输出结果可以直接作为开源项目 [3D Slicer](https://github.com/Slicer/Slicer) 的更干净输入数据使用。
 
 ## 特性
 
@@ -229,7 +231,7 @@ pnpm test
 适合：
 
 - 医院导出的混合 DICOM 目录整理
-- 为 `3D Slicer`、`Weasis`、`Horos` 等工具准备更干净的输入数据
+- 为 [3D Slicer](https://github.com/Slicer/Slicer)、`Weasis`、`Horos` 等工具准备更干净的输入数据
 - 从带有查看器和附加报告的光盘目录中提取真正用于重建的薄层 CT
 
 不适合：

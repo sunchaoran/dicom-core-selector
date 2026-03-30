@@ -2,7 +2,9 @@
 
 A Node.js CLI for hospital DICOM export directories that extracts the core CT series better suited for thin-slice review and 3D reconstruction.
 
-This project grew out of a real-world hospital media cleanup workflow. The goal is to separate reconstruction-ready thin-slice CT data from mixed exports that may also include Windows viewers, scout images, thick-slice reconstructions, and SR reports, so the retained series can be imported into `3D Slicer` or other cross-platform tools.
+This project grew out of a real-world hospital media cleanup workflow. The goal is to separate reconstruction-ready thin-slice CT data from mixed exports that may also include Windows viewers, scout images, thick-slice reconstructions, and SR reports, so the retained series can be imported into [3D Slicer](https://github.com/Slicer/Slicer) or other cross-platform tools.
+
+The selected output is intended to serve as cleaner input for the open-source [3D Slicer](https://github.com/Slicer/Slicer) project.
 
 ## Features
 
@@ -230,7 +232,7 @@ Current test coverage includes:
 Good fit for:
 
 - Cleaning up mixed hospital DICOM export directories
-- Preparing cleaner input data for `3D Slicer`, `Weasis`, `Horos`, and similar tools
+- Preparing cleaner input data for [3D Slicer](https://github.com/Slicer/Slicer), `Weasis`, `Horos`, and similar tools
 - Extracting the actual reconstruction-ready thin-slice CT series from disc exports that also include viewers and reports
 
 Not intended for:
