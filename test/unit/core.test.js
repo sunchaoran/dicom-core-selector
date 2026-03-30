@@ -7,7 +7,7 @@ const path = require("path");
 const test = require("node:test");
 
 const { extractCoreDicomSeries, normalizeOptions, readRecord } = require("../../src");
-const { createDicomFile } = require("../../test_utils/dicom-fixture");
+const { createDicomFile } = require("../../test-utils/dicom-fixture");
 
 function createWorkspace(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "dicom-core-selector-"));

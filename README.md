@@ -30,7 +30,7 @@
 ├── docs/
 │   └── CORE_SELECTION_LOGIC.md
 ├── legacy/
-│   └── extract_core_dicom_series.py
+│   └── extract-core-dicom-series.py
 ├── src/
 │   ├── cli/
 │   │   ├── index.js
@@ -77,7 +77,7 @@
   - CLI bin 入口
 - `run.js`
   - 根目录快捷入口，适合本地直接运行
-- `legacy/extract_core_dicom_series.py`
+- `legacy/extract-core-dicom-series.py`
   - 本项目早期 Python 版本，保留作参考
 
 ## 安装与运行
