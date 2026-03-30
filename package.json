@@ -46,12 +46,15 @@
     "LICENSE",
     "README.md"
   ],
-  "scripts": {
-    "test": "node --test"
-  },
   "directories": {
     "bin": "bin",
     "doc": "docs",
     "test": "test"
+  },
+  "scripts": {
+    "extract": "node ./run.js",
+    "extract:auto-import": "node ./run.js --auto-import --dst ./output",
+    "extract:auto-import:dry-run": "node ./run.js --auto-import --dst ./output --dry-run",
+    "test": "node --test"
   }
 }

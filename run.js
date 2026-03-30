@@ -4,4 +4,10 @@
 
 const { runCli } = require("./src/cli");
 
-runCli(process.argv.slice(2));
+const argv = process.argv.slice(2);
+
+runCli(
+  argv.length === 0
+    ? ["--auto-import", "--dst", "./output"]
+    : argv
+);

@@ -2,7 +2,9 @@
 
 const path = require("path");
 const { readRecord } = require("./dicom/read-record");
+const { resolveImportedDataset } = require("./io/auto-import");
 const { copyRetainedSeries, ensureDestination, ensureSourceExists, scanFiles } = require("./io/fs-utils");
+const { createRunReporter, reportProgress } = require("./io/run-reporter");
 const { writeReport } = require("./io/report");
 const { buildSeries } = require("./series/group-series");
 const { classifySeries } = require("./series/classify-series");
@@ -11,55 +13,124 @@ const DEFAULT_EXCLUDE_KEYWORDS = ["topogram", "scout", "localizer", "dose report
 const DEFAULT_PRIMARY_KERNELS = ["B30F", "B31F", "B32F", "STANDARD", "SOFT"];
 
 function extractCoreDicomSeries(options) {
-  const settings = normalizeOptions(options);
-  ensureSourceExists(settings.src);
+  let settings = normalizeOptions(options);
+  const reporter = createRunReporter(settings);
+
+  reporter.report({
+    phase: "prepare",
+    message: `Preparing extraction into ${settings.dst}`,
+  });
   ensureDestination(settings.dst, settings.overwrite, settings.dryRun);
 
-  const records = [];
-  for (const filePath of scanFiles(settings.src)) {
-    const record = readRecord(filePath);
-    if (record) {
-      records.push(record);
+  let importInfo = null;
+  try {
+    if (settings.autoImport) {
+      importInfo = resolveImportedDataset(settings, reporter);
+      settings = {
+        ...settings,
+        src: importInfo.imageDir,
+      };
     }
+
+    ensureSourceExists(settings.src);
+    reporter.report({
+      phase: "scan",
+      message: `Indexing source files under ${settings.src}`,
+    });
+
+    const sourceFiles = [...scanFiles(settings.src)].sort((left, right) => left.localeCompare(right));
+    const records = [];
+    reportProgress(reporter, {
+      phase: "scan",
+      label: "Scanning DICOM files",
+      current: 0,
+      total: sourceFiles.length,
+      unit: "files",
+    });
+    for (let index = 0; index < sourceFiles.length; index += 1) {
+      const filePath = sourceFiles[index];
+      const record = readRecord(filePath);
+      if (record) {
+        records.push(record);
+      }
+      reportProgress(reporter, {
+        phase: "scan",
+        label: "Scanning DICOM files",
+        current: index + 1,
+        total: sourceFiles.length,
+        unit: "files",
+      });
+    }
+
+    if (records.length === 0) {
+      throw new Error("No DICOM Part 10 files found.");
+    }
+
+    reporter.report({
+      phase: "classify",
+      message: `Classifying ${records.length} DICOM files into series`,
+    });
+    const summaries = buildSeries(records);
+    const { retained, excluded } = classifySeries(
+      summaries,
+      settings.maxSliceThicknessMm,
+      settings.excludeKeywords,
+      settings.primaryKernels
+    );
+
+    if (!settings.dryRun) {
+      copyRetainedSeries(settings.dst, retained);
+      writeReport(settings.dst, retained, excluded, settings);
+    }
+
+    reporter.report({
+      phase: "complete",
+      message: `Completed selection with ${retained.length} retained and ${excluded.length} excluded series`,
+    });
+
+    if (importInfo) {
+      importInfo = {
+        ...importInfo,
+        logPath: reporter.logPath,
+      };
+    }
+
+    return {
+      scannedFileCount: records.length,
+      retained,
+      excluded,
+      importInfo,
+      settings,
+    };
+  } catch (error) {
+    if (error instanceof Error && reporter.logPath) {
+      error.runLogPath = reporter.logPath;
+    }
+    throw error;
   }
-
-  if (records.length === 0) {
-    throw new Error("No DICOM Part 10 files found.");
-  }
-
-  const summaries = buildSeries(records);
-  const { retained, excluded } = classifySeries(
-    summaries,
-    settings.maxSliceThicknessMm,
-    settings.excludeKeywords,
-    settings.primaryKernels
-  );
-
-  if (!settings.dryRun) {
-    copyRetainedSeries(settings.dst, retained);
-    writeReport(settings.dst, retained, excluded, settings);
-  }
-
-  return {
-    scannedFileCount: records.length,
-    retained,
-    excluded,
-    settings,
-  };
 }
 
 function normalizeOptions(options) {
-  if (!options || !options.src || !options.dst) {
-    throw new Error("Both src and dst are required.");
+  if (!options || !options.dst || (!options.src && !options.autoImport)) {
+    throw new Error("Either src or autoImport is required, and dst is required.");
+  }
+  if (options.autoImport && options.src) {
+    throw new Error("Do not provide src when autoImport is enabled.");
   }
 
   return {
-    src: path.resolve(options.src),
+    src: options.src ? path.resolve(options.src) : "",
     dst: path.resolve(options.dst),
     maxSliceThicknessMm: Number(options.maxSliceThicknessMm ?? 1.25),
     excludeKeywords: [...(options.excludeKeywords ?? DEFAULT_EXCLUDE_KEYWORDS)],
     primaryKernels: [...(options.primaryKernels ?? DEFAULT_PRIMARY_KERNELS)].map((item) => String(item).toUpperCase()),
+    autoImport: Boolean(options.autoImport),
+    importRoot: path.resolve(options.importRoot ?? path.join("input", "imports")),
+    now: options.now instanceof Date ? options.now : new Date(),
+    onProgress: options.onProgress,
+    preferredVolumeName: String(options.preferredVolumeName ?? "SMARTPUB"),
     dryRun: Boolean(options.dryRun),
+    volumesRoot: options.volumesRoot ? path.resolve(options.volumesRoot) : "/Volumes",
     overwrite: Boolean(options.overwrite),
   };
 }
