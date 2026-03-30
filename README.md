@@ -177,6 +177,12 @@ pnpm run extract -- \
 pnpm run extract:auto-import
 ```
 
+### 自动导入后直接生成候选 `.drc`
+
+```bash
+pnpm run extract:auto-import:drc
+```
+
 ### 用已有 `output/` 直接生成候选 `.drc`
 
 ```bash
@@ -223,6 +229,18 @@ pnpm run drc:from-output
 ```bash
 pnpm run drc:from-output
 ```
+
+如果你希望一步完成“自动导入挂载光盘 -> 提取核心 CT -> 生成候选 `.drc`”，可以直接：
+
+```bash
+pnpm run extract:auto-import:drc
+```
+
+说明：
+
+- 这条 script 默认传入 `--overwrite`，方便重复执行
+- retained 序列仍然会输出到 `./output`
+- 候选 `.drc` 会输出到 `output/_drc_candidates/`
 
 也可以显式指定 retained 序列：
 
