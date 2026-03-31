@@ -2,7 +2,7 @@
 
 const path = require("path");
 const { readRecord } = require("./dicom/read-record");
-const { resolveImportedDataset } = require("./io/auto-import");
+const { IMPORT_METADATA_FILE, resolveImportedDataset } = require("./io/auto-import");
 const { copyRetainedSeries, ensureDestination, ensureSourceExists, scanFiles } = require("./io/fs-utils");
 const { createRunReporter, reportProgress } = require("./io/run-reporter");
 const { writeReport } = require("./io/report");
@@ -28,7 +28,7 @@ function extractCoreDicomSeries(options) {
       importInfo = resolveImportedDataset(settings, reporter);
       settings = {
         ...settings,
-        src: importInfo.imageDir,
+        src: importInfo.scanRoot,
       };
     }
 
@@ -38,7 +38,9 @@ function extractCoreDicomSeries(options) {
       message: `Indexing source files under ${settings.src}`,
     });
 
-    const sourceFiles = [...scanFiles(settings.src)].sort((left, right) => left.localeCompare(right));
+    const sourceFiles = [...scanFiles(settings.src)]
+      .filter((filePath) => !shouldSkipSourceFile(filePath))
+      .sort((left, right) => left.localeCompare(right));
     const records = [];
     reportProgress(reporter, {
       phase: "scan",
@@ -108,6 +110,11 @@ function extractCoreDicomSeries(options) {
     }
     throw error;
   }
+}
+
+function shouldSkipSourceFile(filePath) {
+  const baseName = path.basename(filePath);
+  return baseName === "DICOMDIR" || baseName === IMPORT_METADATA_FILE;
 }
 
 function normalizeOptions(options) {

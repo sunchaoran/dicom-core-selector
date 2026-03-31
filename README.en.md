@@ -48,6 +48,7 @@ The selected output is intended to serve as cleaner input for the open-source [3
 │   ├── io/
 │   │   ├── auto-import.js
 │   │   ├── fs-utils.js
+│   │   ├── mounted-media-layouts.js
 │   │   ├── report.js
 │   │   └── run-reporter.js
 │   ├── series/
@@ -187,8 +188,8 @@ pnpm run extract:auto-import:drc
   - Source directory, typically a hospital-exported DICOM folder
   - Not required when `--auto-import` is used
 - `--auto-import`
-  - Scans mounted volumes under `/Volumes/*` that contain both `DICOMDIR` and `IMAGE/`, preferring `SMARTPUB`
-  - Copies only `DICOMDIR` and `IMAGE/` into `input/imports/<volume>-<timestamp>/`
+  - Scans mounted volumes under `/Volumes/*` for supported DICOM media layouts, currently `DICOMDIR + IMAGE/` and `DICOMDIR + PAT*/STD*/SER*`, preferring `SMARTPUB`
+  - Copies only `DICOMDIR` plus the detected DICOM data directories into `input/imports/<volume>-<timestamp>/`
   - Reuses an existing import when the mounted media fingerprint matches, avoiding duplicate copies
   - Shows import and scan progress in the CLI, and writes the run log to `input/imports/logs/auto-import-<timestamp>.log.ndjson`
 - `--dst`
