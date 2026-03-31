@@ -50,6 +50,7 @@ English README: [README.en.md](./README.en.md)
 │   ├── io/
 │   │   ├── auto-import.js
 │   │   ├── fs-utils.js
+│   │   ├── mounted-media-layouts.js
 │   │   ├── report.js
 │   │   └── run-reporter.js
 │   ├── series/
@@ -183,8 +184,8 @@ pnpm run extract:auto-import
   - 源目录，通常是医院导出的 DICOM 文件夹
   - 使用 `--auto-import` 时不需要再提供
 - `--auto-import`
-  - 扫描 `/Volumes/*` 下同时包含 `DICOMDIR` 和 `IMAGE/` 的挂载卷，优先使用 `SMARTPUB`
-  - 只会把 `DICOMDIR` 和 `IMAGE/` 复制到 `input/imports/<volume>-<timestamp>/`
+  - 扫描 `/Volumes/*` 下受支持的 DICOM 光盘布局，当前支持 `DICOMDIR + IMAGE/` 和 `DICOMDIR + PAT*/STD*/SER*`，优先使用 `SMARTPUB`
+  - 只会把 `DICOMDIR` 和检测到的 DICOM 数据目录复制到 `input/imports/<volume>-<timestamp>/`
   - 如果检测到已导入过相同内容，会直接复用已有目录，避免重复复制
   - CLI 会显示导入与扫描进度，并把本次运行过程写入 `input/imports/logs/auto-import-<timestamp>.log.ndjson`
 - `--dst`
