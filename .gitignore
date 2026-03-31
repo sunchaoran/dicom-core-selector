@@ -4,6 +4,7 @@
 /input/
 /output/
 /output_*/
+/output-*/
 /extracted/
 /tmp_extract/
 

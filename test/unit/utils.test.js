@@ -35,6 +35,17 @@ test("fileRange and numericRange derive sorted bounds", () => {
 
 test("seriesToJson summarizes a retained series", () => {
   const summary = seriesToJson({
+    patientName: "ZHONG^YUE^YING",
+    patientId: "P12345",
+    patientBirthDate: "19630210",
+    patientSex: "F",
+    studyDate: "20250910",
+    studyTime: "145906",
+    seriesDate: "20250910",
+    seriesTime: "145956",
+    contentDate: "20250910",
+    contentTime: "150106",
+    studyInstanceUID: "1.2.3.0",
     seriesNumber: "5",
     seriesInstanceUID: "1.2.3.5",
     modality: "CT",
@@ -51,6 +62,17 @@ test("seriesToJson summarizes a retained series", () => {
   });
 
   assert.deepEqual(summary, {
+    patientName: "ZHONG^YUE^YING",
+    patientId: "P12345",
+    patientBirthDate: "19630210",
+    patientSex: "F",
+    studyDate: "20250910",
+    studyTime: "145906",
+    seriesDate: "20250910",
+    seriesTime: "145956",
+    contentDate: "20250910",
+    contentTime: "150106",
+    studyInstanceUID: "1.2.3.0",
     seriesNumber: "5",
     seriesInstanceUID: "1.2.3.5",
     modality: "CT",
@@ -68,15 +90,15 @@ test("seriesToJson summarizes a retained series", () => {
   });
 });
 
-test("folderName omits series suffix for primary outputs", () => {
+test("folderName builds the specific leaf directory name", () => {
   const name = folderName({
+    seriesNumber: "5",
+    modality: "CT",
     sliceThickness: "1.0",
     convolutionKernel: "B30f / sharp",
-    role: "primary",
-    seriesNumber: "5",
   });
 
-  assert.equal(name, "CT_1.0mm_B30f_sharp_primary");
+  assert.equal(name, "S5_CT_1.0mm_B30f_sharp");
 });
 
 test("parseFloatValue reads first DICOM numeric component", () => {

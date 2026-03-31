@@ -10,7 +10,18 @@ const { parseFloatValue, parseZ } = require("../../src/utils/values");
 function makeRecord(overrides = {}) {
   return {
     path: "/tmp/I0001",
+    patientName: "ZHONG^YUE^YING",
+    patientId: "P12345",
+    patientBirthDate: "19630210",
+    patientSex: "F",
+    studyDate: "20250910",
+    studyTime: "145906",
+    seriesDate: "20250910",
+    seriesTime: "145956",
+    contentDate: "20250910",
+    contentTime: "150106",
     modality: "CT",
+    studyInstanceUID: "1.2.3.0",
     studyDescription: "CT Chest Abd PS",
     seriesDescription: "Tho-Abd-Pel  1.0  B30f",
     sliceThickness: "1",
@@ -43,7 +54,18 @@ test("buildSeries groups non-CT records by fallback metadata", () => {
   const summaries = buildSeries([
     {
       path: "/tmp/I0000817",
+      patientName: "ZHONG^YUE^YING",
+      patientId: "P12345",
+      patientBirthDate: "19630210",
+      patientSex: "F",
+      studyDate: "20250910",
+      studyTime: "145906",
+      seriesDate: "20250910",
+      seriesTime: "145956",
+      contentDate: "20250910",
+      contentTime: "150106",
       modality: "SR",
+      studyInstanceUID: "1.2.3.0",
       studyDescription: "CT Chest Abd PS",
       seriesDescription: "Dose Report",
       sliceThickness: "",
@@ -56,7 +78,18 @@ test("buildSeries groups non-CT records by fallback metadata", () => {
     },
     {
       path: "/tmp/I0000818",
+      patientName: "ZHONG^YUE^YING",
+      patientId: "P12345",
+      patientBirthDate: "19630210",
+      patientSex: "F",
+      studyDate: "20250910",
+      studyTime: "145906",
+      seriesDate: "20250910",
+      seriesTime: "145956",
+      contentDate: "20250910",
+      contentTime: "150106",
       modality: "SR",
+      studyInstanceUID: "1.2.3.0",
       studyDescription: "CT Chest Abd PS",
       seriesDescription: "Dose Report",
       sliceThickness: "",
@@ -71,6 +104,8 @@ test("buildSeries groups non-CT records by fallback metadata", () => {
 
   assert.equal(summaries.length, 1);
   assert.equal(summaries[0].files.length, 2);
+  assert.equal(summaries[0].patientName, "ZHONG^YUE^YING");
+  assert.equal(summaries[0].studyDate, "20250910");
 });
 
 test("buildSeries keeps CT records with different UIDs as separate series", () => {
@@ -231,15 +266,16 @@ test("classifySeries sorts by thickness, kernel rank, file count, then series nu
   assert.deepEqual(retained.map((series) => series.role), ["primary", "auxiliary", "auxiliary", "auxiliary", "auxiliary"]);
 });
 
-test("folderName adds auxiliary series suffix", () => {
+test("folderName builds the specific series directory name", () => {
   const name = folderName({
+    modality: "CT",
     sliceThickness: "1.0",
     convolutionKernel: "B70f",
     role: "auxiliary",
     seriesNumber: "4",
   });
 
-  assert.equal(name, "CT_1.0mm_B70f_auxiliary_S4");
+  assert.equal(name, "S4_CT_1.0mm_B70f");
 });
 
 test("parse helpers handle DICOM-style text values", () => {

@@ -96,12 +96,20 @@ test("executeDrcPipeline extracts retained output and builds a candidate drc", (
     onProgress: () => {},
   });
 
+  const datasetRoot = path.join(
+    output,
+    "patients",
+    "ZHONG_YUE_YING_PID_45629553_DOB_19630210",
+    "20260102_110203_Chest_Study"
+  );
+
   assert.equal(result.extractResult.retained.length, 1);
-  assert.equal(result.drcResult.selectedFolder, "CT_1.0mm_B30f_primary");
+  assert.equal(result.extractResult.outputRoot, datasetRoot);
+  assert.equal(result.drcResult.selectedFolder, "S7_CT_1.0mm_B30f");
   assert.equal(fs.existsSync(result.drcResult.packed.outputPath), true);
   assert.equal(
     result.drcResult.packed.outputPath,
-    path.join(output, "_drc_candidates", "CT_1.0mm_B30f_primary.drc")
+    path.join(datasetRoot, "artifacts", "drc_candidates", "S7_CT_1.0mm_B30f.drc")
   );
   const projectXml = fs.readFileSync(path.join(result.drcResult.replacement.root, "project.xml"), "utf8");
   assert.doesNotMatch(projectXml, /<segmentation path=/);

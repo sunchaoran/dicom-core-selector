@@ -193,7 +193,7 @@ pnpm run extract:auto-import:drc
   - Reuses an existing import when the mounted media fingerprint matches, avoiding duplicate copies
   - Shows import and scan progress in the CLI, and writes the run log to `input/imports/logs/auto-import-<timestamp>.log.ndjson`
 - `--dst`
-  - Destination directory where retained series are copied
+  - Destination root where the tool writes `patients/<patient>/<study>/...`
 - `--max-slice-thickness-mm`
   - Default: `1.25`
   - Keeps only thin-slice CT series at or below this thickness
@@ -224,8 +224,8 @@ pnpm run extract:auto-import:drc
 Notes:
 
 - This script passes `--overwrite` by default so it can be repeated without manually clearing `output/`
-- Retained CT series are still written to `./output`
-- Candidate `.drc` files are written under `output/_drc_candidates/`
+- Retained CT series are written under `./output/patients/<patient>/<study>/dicom/`
+- Candidate `.drc` files are written under `output/patients/<patient>/<study>/artifacts/drc_candidates/`
 
 ## Default Selection Logic
 
@@ -241,23 +241,30 @@ For details, see [docs/CORE_SELECTION_LOGIC.md](./docs/CORE_SELECTION_LOGIC.md).
 
 ## Output
 
-The destination directory will contain:
+Each dataset directory will contain:
 
-- One folder per retained series
-- `SELECTION_REPORT.md`
-- `series_summary.json`
+- `dicom/`
+- `reports/`
+- `artifacts/`
 
-Folder naming pattern:
+In practice:
+
+- retained series go under `output/patients/<patient>/<study>/dicom/<role>/<series-dir>/`
+- reports go under `output/patients/<patient>/<study>/reports/`
+- generated `.drc` candidates go under `output/patients/<patient>/<study>/artifacts/drc_candidates/`
+- `series_summary.json` also records top-level patient and study fields such as `patientName`, `patientId`, `patientBirthDate`, `studyDate`, `studyTime`, and `studyDescription`
+
+Retained series directory naming pattern:
 
 ```text
-CT_<slice-thickness>mm_<kernel>_<role>[_S<series-number>]
+patients/<patient>/<study>/dicom/<role>/S<series-number>_<modality>_<slice-thickness>mm_<kernel>/
 ```
 
 For example:
 
 ```text
-CT_1.0mm_B30f_primary
-CT_1.0mm_B70f_auxiliary_S4
+patients/ZHONG_YUE_YING_PID_123477-2_DOB_19630210/20250910_145906_WHOLE_BODY/dicom/primary/S3_CT_2.500000mm_STANDARD/
+patients/ZHONG_YUE_YING_PID_123477-2_DOB_19630210/20250910_145906_WHOLE_BODY/reports/series_summary.json
 ```
 
 ## Use As A Library

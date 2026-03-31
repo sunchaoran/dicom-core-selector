@@ -192,10 +192,11 @@ pnpm run drc:from-output
 
 这条命令默认会：
 
-- 读取 `output/series_summary.json`
+- 在 `output/` 下自动定位唯一的数据集 summary
+- 读取 `output/patients/<patient>/<study>/reports/series_summary.json`
 - 自动选择 retained 里的 `primary` 序列
 - 使用当前项目里的观察模板 `tmp_extract/node_unpack_v3`
-- 输出到 `output/_drc_candidates/`
+- 输出到 `output/patients/<patient>/<study>/artifacts/drc_candidates/`
 - 如果默认目标已存在，会自动生成 `-2`、`-3` 这类编号文件，避免你手工清理
 
 ### 用已有 `output/` 生成“固定 template 布局、只替换像素”的候选 `.drc`
@@ -207,7 +208,7 @@ pnpm run drc:from-output -- --mode template-pixels
 这条命令会：
 
 - 保留观察模板里每个 DICOM slot 的文件大小和整体布局
-- 只把 `output/` 里 retained `primary` 序列的像素数据缩放后写进模板
+- 只把 `output/` 里唯一数据集的 retained `primary` 序列像素数据缩放后写进模板
 - 输出一个更接近 VitaWorks 当前校验约束的实验性候选 `.drc`
 - 适合在 `replace-dicom` 型候选打不开时继续探测格式边界
 
@@ -235,7 +236,7 @@ pnpm run drc:from-output -- --mode template-pixels --refresh-dates
   - 如果检测到已导入过相同内容，会直接复用已有目录，避免重复复制
   - CLI 会显示导入与扫描进度，并把本次运行过程写入 `input/imports/logs/auto-import-<timestamp>.log.ndjson`
 - `--dst`
-  - 目标目录，脚本会把保留序列复制到这里
+  - 目标根目录，脚本会在其下按 `patients/<patient>/<study>/...` 写入
 - `--max-slice-thickness-mm`
   - 默认 `1.25`
   - 只保留不大于这个厚度的薄层 CT
@@ -266,14 +267,14 @@ pnpm run extract:auto-import:drc
 说明：
 
 - 这条 script 默认传入 `--overwrite`，方便重复执行
-- retained 序列仍然会输出到 `./output`
-- 候选 `.drc` 会输出到 `output/_drc_candidates/`
+- retained 序列会输出到 `./output/patients/<patient>/<study>/dicom/`
+- 候选 `.drc` 会输出到 `output/patients/<patient>/<study>/artifacts/drc_candidates/`
 
 也可以显式指定 retained 序列：
 
 ```bash
 pnpm run drc:from-output -- --series-number 4
-pnpm run drc:from-output -- --series-folder CT_1mm_B70f_auxiliary_S4
+pnpm run drc:from-output -- --series-folder S4_CT_1.0mm_B70f
 pnpm run drc:from-output -- --mode template-pixels
 ```
 
@@ -309,23 +310,31 @@ pnpm run drc:from-output -- --mode template-pixels
 
 ## 输出内容
 
-目标目录会包含：
+每个数据集目录会包含：
 
-- 每个保留序列自己的文件夹
-- `SELECTION_REPORT.md`
-- `series_summary.json`
+- `dicom/`
+- `reports/`
+- `artifacts/`
 
-目录命名模式：
+其中：
+
+- `output/patients/<patient>/<study>/dicom/<role>/<series-dir>/`
+- `output/patients/<patient>/<study>/reports/SELECTION_REPORT.md`
+- `output/patients/<patient>/<study>/reports/series_summary.json`
+- `output/patients/<patient>/<study>/artifacts/drc_candidates/`
+- `series_summary.json` 顶层会额外记录 `patientName`、`patientId`、`patientBirthDate`、`studyDate`、`studyTime`、`studyDescription`
+
+保留序列目录命名模式：
 
 ```text
-CT_<slice-thickness>mm_<kernel>_<role>[_S<series-number>]
+patients/<patient>/<study>/dicom/<role>/S<series-number>_<modality>_<slice-thickness>mm_<kernel>/
 ```
 
 例如：
 
 ```text
-CT_1.0mm_B30f_primary
-CT_1.0mm_B70f_auxiliary_S4
+patients/ZHONG_YUE_YING_PID_123477-2_DOB_19630210/20250910_145906_WHOLE_BODY/dicom/primary/S3_CT_2.500000mm_STANDARD/
+patients/ZHONG_YUE_YING_PID_123477-2_DOB_19630210/20250910_145906_WHOLE_BODY/reports/series_summary.json
 ```
 
 ## 作为库使用
@@ -357,7 +366,7 @@ pnpm test
 - 非 CT 序列的分组行为
 - 自动导入、挂载卷识别和重复导入复用
 - 薄层 CT 的主辅序列排序
-- 输出目录命名
+- 输出分层目录与报告路径
 - DICOM 文本字段解析辅助函数
 
 ## 适用场景
