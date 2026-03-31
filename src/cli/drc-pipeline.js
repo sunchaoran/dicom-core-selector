@@ -15,7 +15,7 @@ function executeDrcPipeline({ extractArgs, drcArgs, onProgress }) {
     onProgress,
   });
   const drcResult = createObservedDrcFromOutput({
-    outputRoot: extractResult.settings.dst,
+    outputRoot: extractResult.outputRoot,
     template: drcArgs.template || DEFAULT_OBSERVED_TEMPLATE_ROOT,
     role: drcArgs.role || "primary",
     seriesNumber: drcArgs.seriesNumber || "",
@@ -112,7 +112,7 @@ DRC options:
   --template <dir>               Unpacked observed DRC template directory
   --role <name>                  Retained role to prefer, default primary
   --series-number <n>            Select a retained series by series number
-  --series-folder <name>         Select a retained series by output folder name
+  --series-folder <name>         Select a retained series by output directory name
   --mode replace-dicom|template-pixels
                                  Candidate generation strategy, default replace-dicom
   --selection-mode exact|truncate

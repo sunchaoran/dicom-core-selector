@@ -3,7 +3,10 @@
 const fs = require("fs");
 const path = require("path");
 
-const { folderName } = require("../utils/series");
+const {
+  drcCandidatesRoot,
+  seriesSummaryPath,
+} = require("../io/output-layout");
 const {
   packObservedDrc,
   replaceObservedDrcDicom,
@@ -15,20 +18,24 @@ const DEFAULT_OUTPUT_ROOT = path.join(DEFAULT_REPO_ROOT, "output");
 const DEFAULT_OBSERVED_TEMPLATE_ROOT = path.join(DEFAULT_REPO_ROOT, "tmp_extract", "node_unpack_v3");
 
 function readOutputSummary(outputRoot) {
-  const resolvedOutputRoot = path.resolve(outputRoot);
-  const summaryPath = path.join(resolvedOutputRoot, "series_summary.json");
-  if (!fs.existsSync(summaryPath)) {
-    throw new Error(`Missing output summary: ${summaryPath}`);
+  const resolved = resolveSummaryLocation(outputRoot);
+  if (!fs.existsSync(resolved.summaryPath)) {
+    throw new Error(`Missing output summary: ${resolved.summaryPath}`);
   }
 
-  const summary = JSON.parse(fs.readFileSync(summaryPath, "utf8"));
+  const summary = JSON.parse(fs.readFileSync(resolved.summaryPath, "utf8"));
   if (!Array.isArray(summary.retained)) {
-    throw new Error(`Invalid output summary: retained series missing in ${summaryPath}`);
+    throw new Error(`Invalid output summary: retained series missing in ${resolved.summaryPath}`);
+  }
+  for (const series of summary.retained) {
+    if (!series.outputDirName || !series.outputRelativeDir) {
+      throw new Error(`Invalid output summary: retained series output paths missing in ${resolved.summaryPath}`);
+    }
   }
 
   return {
-    outputRoot: resolvedOutputRoot,
-    summaryPath,
+    outputRoot: resolved.outputRoot,
+    summaryPath: resolved.summaryPath,
     summary,
   };
 }
@@ -49,9 +56,10 @@ function selectRetainedSeries(summary, options = {}) {
 
   let selected = null;
   if (seriesFolder) {
-    selected = retained.find((series) => folderName(series) === seriesFolder) || null;
+    selected =
+      retained.find((series) => series.outputDirName === seriesFolder || series.outputRelativeDir === seriesFolder) || null;
     if (!selected) {
-      const knownFolders = retained.map((series) => folderName(series)).join(", ");
+      const knownFolders = retained.map((series) => series.outputDirName || series.outputRelativeDir || "?").join(", ");
       throw new Error(`Retained folder not found: ${seriesFolder}. Known retained folders: ${knownFolders}`);
     }
   } else if (seriesNumber) {
@@ -71,12 +79,13 @@ function selectRetainedSeries(summary, options = {}) {
 
   return {
     selectedSeries: selected,
-    selectedFolder: folderName(selected),
+    selectedFolder: selected.outputDirName,
+    selectedRelativeDir: selected.outputRelativeDir,
   };
 }
 
 function buildDefaultCandidatePaths(outputRoot, selectedFolder) {
-  const candidatesRoot = path.join(outputRoot, "_drc_candidates");
+  const candidatesRoot = drcCandidatesRoot(outputRoot);
   return {
     candidatesRoot,
     unpackDir: path.join(candidatesRoot, `${selectedFolder}_unpack`),
@@ -108,6 +117,55 @@ function resolveCandidatePaths(outputRoot, selectedFolder, dst, out) {
   }
 }
 
+function resolveSummaryLocation(outputRoot) {
+  const resolvedOutputRoot = path.resolve(outputRoot);
+  const directSummaryPath = seriesSummaryPath(resolvedOutputRoot);
+  if (fs.existsSync(directSummaryPath)) {
+    return {
+      outputRoot: resolvedOutputRoot,
+      summaryPath: directSummaryPath,
+    };
+  }
+
+  const nestedSummaryPaths = findNestedSummaryPaths(resolvedOutputRoot);
+  if (nestedSummaryPaths.length === 1) {
+    const summaryPath = nestedSummaryPaths[0];
+    return {
+      outputRoot: path.dirname(path.dirname(summaryPath)),
+      summaryPath,
+    };
+  }
+  if (nestedSummaryPaths.length > 1) {
+    throw new Error(
+      `Multiple output summaries found under ${resolvedOutputRoot}; point --output-root at one dataset directory.`
+    );
+  }
+
+  return {
+    outputRoot: resolvedOutputRoot,
+    summaryPath: directSummaryPath,
+  };
+}
+
+function findNestedSummaryPaths(root) {
+  if (!fs.existsSync(root)) {
+    return [];
+  }
+
+  const matches = [];
+  for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
+    const fullPath = path.join(root, entry.name);
+    if (entry.isDirectory()) {
+      matches.push(...findNestedSummaryPaths(fullPath));
+      continue;
+    }
+    if (entry.isFile() && entry.name === "series_summary.json" && path.basename(path.dirname(fullPath)) === "reports") {
+      matches.push(fullPath);
+    }
+  }
+  return matches;
+}
+
 function createObservedDrcFromOutput({
   outputRoot,
   template,
@@ -129,15 +187,18 @@ function createObservedDrcFromOutput({
     throw new Error(`Missing unpacked DRC template: ${templateRoot}`);
   }
 
-  const { selectedSeries, selectedFolder } = selectRetainedSeries(summaryInfo.summary, {
+  const { selectedSeries, selectedFolder, selectedRelativeDir } = selectRetainedSeries(summaryInfo.summary, {
     role,
     seriesNumber,
     seriesFolder,
   });
-  // We intentionally derive the DICOM directory from series_summary.json + folderName()
+  // We intentionally derive the DICOM directory from series_summary.json
   // instead of scanning output heuristically. That keeps the DRC step anchored to the
   // exact retained series that the extractor chose earlier.
-  const dicomSrc = path.join(summaryInfo.outputRoot, selectedFolder);
+  if (!selectedRelativeDir) {
+    throw new Error(`Selected retained series is missing outputRelativeDir in ${summaryInfo.summaryPath}`);
+  }
+  const dicomSrc = path.join(summaryInfo.outputRoot, selectedRelativeDir);
   if (!fs.existsSync(dicomSrc)) {
     throw new Error(`Selected retained series directory is missing: ${dicomSrc}`);
   }
@@ -189,7 +250,9 @@ module.exports = {
   DEFAULT_OUTPUT_ROOT,
   buildDefaultCandidatePaths,
   createObservedDrcFromOutput,
+  findNestedSummaryPaths,
   readOutputSummary,
   resolveCandidatePaths,
+  resolveSummaryLocation,
   selectRetainedSeries,
 };

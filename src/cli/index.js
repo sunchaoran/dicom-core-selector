@@ -26,6 +26,12 @@ function runCli(argv = process.argv.slice(2)) {
       console.log(`Mounted source: ${result.importInfo.sourceRoot}`);
       console.log(`Import log: ${result.importInfo.logPath}`);
     }
+    console.log(`${result.settings.dryRun ? "Planned output dataset" : "Output dataset"}: ${result.outputRoot}`);
+    console.log(`Patient: ${result.datasetContext.patientName || "unknown"} (${result.datasetContext.patientBirthDate || "unknown"})`);
+    console.log(
+      `Study: ${(result.datasetContext.studyDate || "unknown") + " " + (result.datasetContext.studyTime || "unknown")} | ` +
+        `${result.datasetContext.studyDescription || "unknown"}`
+    );
 
     console.log(`Scanned DICOM files: ${result.scannedFileCount}`);
     console.log(`Retained series: ${result.retained.length}`);
@@ -62,7 +68,7 @@ Options:
   --exclude-keywords <items...>  Override excluded series keywords
   --primary-kernels <items...>   Override preferred primary kernels
   --dry-run                      Analyze only, do not copy files
-  --overwrite                    Allow writing into an existing destination
+  --overwrite                    Allow writing into an existing destination root
   --help                         Show this help
 `);
 }

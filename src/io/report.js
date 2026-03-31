@@ -1,16 +1,26 @@
 "use strict";
 
 const fs = require("fs");
-const path = require("path");
 const { fileRange, folderName, seriesToJson } = require("../utils/series");
+const { reportsDir, retainedSeriesRelativeDir, selectionReportPath, seriesSummaryPath } = require("./output-layout");
 
 function writeReport(dst, retained, excluded, settings) {
+  fs.mkdirSync(reportsDir(dst), { recursive: true });
+  const context = settings.datasetContext || {};
+
   const reportLines = [
     "# Selection Report",
     "",
     `- Source: \`${settings.src}\``,
+    `- Output dataset: \`${settings.outputRoot || dst}\``,
     `- Max thin-slice threshold: \`${settings.maxSliceThicknessMm} mm\``,
     `- Dry run: \`${settings.dryRun}\``,
+    `- PatientName: \`${context.patientName || "unknown"}\``,
+    `- PatientId: \`${context.patientId || "unknown"}\``,
+    `- PatientBirthDate: \`${context.patientBirthDate || "unknown"}\``,
+    `- StudyDate: \`${context.studyDate || "unknown"}\``,
+    `- StudyTime: \`${context.studyTime || "unknown"}\``,
+    `- StudyDescription: \`${context.studyDescription || "unknown"}\``,
     "",
     "## Retained Series",
     "",
@@ -18,8 +28,9 @@ function writeReport(dst, retained, excluded, settings) {
 
   if (retained.length > 0) {
     for (const series of retained) {
-      reportLines.push(`### ${folderName(series)}`);
+      reportLines.push(`### ${retainedSeriesRelativeDir(series)}`);
       reportLines.push("");
+      reportLines.push(`- OutputDir: \`${retainedSeriesRelativeDir(series)}\``);
       reportLines.push(`- Role: \`${series.role}\``);
       reportLines.push(`- SeriesNumber: \`${series.seriesNumber}\``);
       reportLines.push(`- Modality: \`${series.modality}\``);
@@ -48,15 +59,33 @@ function writeReport(dst, retained, excluded, settings) {
   }
   reportLines.push("");
 
-  fs.writeFileSync(path.join(dst, "SELECTION_REPORT.md"), reportLines.join("\n"), "utf8");
+  fs.writeFileSync(selectionReportPath(dst), reportLines.join("\n"), "utf8");
 
   const payload = {
     source: settings.src,
+    outputRoot: settings.outputRoot || dst,
+    outputRelativeRoot: settings.outputRelativeRoot || "",
     maxSliceThicknessMm: settings.maxSliceThicknessMm,
-    retained: retained.map(seriesToJson),
+    patientName: context.patientName || "",
+    patientId: context.patientId || "",
+    patientBirthDate: context.patientBirthDate || "",
+    patientSex: context.patientSex || "",
+    studyDate: context.studyDate || "",
+    studyTime: context.studyTime || "",
+    seriesDate: context.seriesDate || "",
+    seriesTime: context.seriesTime || "",
+    contentDate: context.contentDate || "",
+    contentTime: context.contentTime || "",
+    studyInstanceUID: context.studyInstanceUID || "",
+    studyDescription: context.studyDescription || "",
+    retained: retained.map((series) => ({
+      ...seriesToJson(series),
+      outputDirName: folderName(series),
+      outputRelativeDir: retainedSeriesRelativeDir(series),
+    })),
     excluded: excluded.map(seriesToJson),
   };
-  fs.writeFileSync(path.join(dst, "series_summary.json"), JSON.stringify(payload, null, 2), "utf8");
+  fs.writeFileSync(seriesSummaryPath(dst), JSON.stringify(payload, null, 2), "utf8");
 }
 
 function formatFileRange(files) {

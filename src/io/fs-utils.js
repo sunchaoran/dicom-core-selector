@@ -2,7 +2,7 @@
 
 const fs = require("fs");
 const path = require("path");
-const { folderName } = require("../utils/series");
+const { retainedSeriesAbsoluteDir } = require("./output-layout");
 
 function ensureSourceExists(src) {
   if (!fs.existsSync(src)) {
@@ -38,7 +38,7 @@ function* scanFiles(rootDir) {
 
 function copyRetainedSeries(dst, retained) {
   for (const series of retained) {
-    const targetDir = path.join(dst, folderName(series));
+    const targetDir = retainedSeriesAbsoluteDir(dst, series);
     fs.mkdirSync(targetDir, { recursive: true });
     for (const filePath of series.files) {
       fs.copyFileSync(filePath, path.join(targetDir, path.basename(filePath)));

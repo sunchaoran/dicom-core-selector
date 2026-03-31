@@ -4,6 +4,7 @@ const path = require("path");
 const { readRecord } = require("./dicom/read-record");
 const { IMPORT_METADATA_FILE, resolveImportedDataset } = require("./io/auto-import");
 const { copyRetainedSeries, ensureDestination, ensureSourceExists, scanFiles } = require("./io/fs-utils");
+const { datasetOutputRoot, datasetRelativeDir, deriveDatasetContext } = require("./io/output-layout");
 const { createRunReporter, reportProgress } = require("./io/run-reporter");
 const { writeReport } = require("./io/report");
 const { buildSeries } = require("./series/group-series");
@@ -68,6 +69,10 @@ function extractCoreDicomSeries(options) {
       throw new Error("No DICOM Part 10 files found.");
     }
 
+    const datasetContext = deriveDatasetContext(records);
+    const outputRoot = datasetOutputRoot(settings.dst, datasetContext);
+    const outputRelativeRoot = datasetRelativeDir(datasetContext);
+
     reporter.report({
       phase: "classify",
       message: `Classifying ${records.length} DICOM files into series`,
@@ -81,8 +86,13 @@ function extractCoreDicomSeries(options) {
     );
 
     if (!settings.dryRun) {
-      copyRetainedSeries(settings.dst, retained);
-      writeReport(settings.dst, retained, excluded, settings);
+      copyRetainedSeries(outputRoot, retained);
+      writeReport(outputRoot, retained, excluded, {
+        ...settings,
+        datasetContext,
+        outputRelativeRoot,
+        outputRoot,
+      });
     }
 
     reporter.report({
@@ -102,7 +112,15 @@ function extractCoreDicomSeries(options) {
       retained,
       excluded,
       importInfo,
-      settings,
+      outputRoot,
+      outputRelativeRoot,
+      datasetContext,
+      settings: {
+        ...settings,
+        datasetContext,
+        outputRelativeRoot,
+        outputRoot,
+      },
     };
   } catch (error) {
     if (error instanceof Error && reporter.logPath) {
