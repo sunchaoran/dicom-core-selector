@@ -175,6 +175,12 @@ pnpm run extract -- \
 pnpm run extract:auto-import
 ```
 
+### Import A Mounted Disc And Immediately Build A Candidate `.drc`
+
+```bash
+pnpm run extract:auto-import:drc
+```
+
 ## CLI Arguments
 
 - `--src`
@@ -199,6 +205,26 @@ pnpm run extract:auto-import
   - If `--auto-import` is explicitly enabled, the import step still runs or reuses an existing import
 - `--overwrite`
   - Allows writing into an existing destination directory
+
+## Candidate DRC Commands
+
+If you already have retained series under `output/`, you can build an experimental VitaWorks candidate `.drc` directly:
+
+```bash
+pnpm run drc:from-output
+```
+
+If you want the whole pipeline in one command, run:
+
+```bash
+pnpm run extract:auto-import:drc
+```
+
+Notes:
+
+- This script passes `--overwrite` by default so it can be repeated without manually clearing `output/`
+- Retained CT series are still written to `./output`
+- Candidate `.drc` files are written under `output/_drc_candidates/`
 
 ## Default Selection Logic
 

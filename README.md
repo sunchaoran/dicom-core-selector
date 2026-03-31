@@ -177,6 +177,52 @@ pnpm run extract -- \
 pnpm run extract:auto-import
 ```
 
+### 自动导入后直接生成候选 `.drc`
+
+```bash
+pnpm run extract:auto-import:drc
+```
+
+### 用已有 `output/` 直接生成候选 `.drc`
+
+```bash
+pnpm run drc:from-output
+```
+
+这条命令默认会：
+
+- 读取 `output/series_summary.json`
+- 自动选择 retained 里的 `primary` 序列
+- 使用当前项目里的观察模板 `tmp_extract/node_unpack_v3`
+- 输出到 `output/_drc_candidates/`
+- 如果默认目标已存在，会自动生成 `-2`、`-3` 这类编号文件，避免你手工清理
+
+### 用已有 `output/` 生成“固定 template 布局、只替换像素”的候选 `.drc`
+
+```bash
+pnpm run drc:from-output -- --mode template-pixels
+```
+
+这条命令会：
+
+- 保留观察模板里每个 DICOM slot 的文件大小和整体布局
+- 只把 `output/` 里 retained `primary` 序列的像素数据缩放后写进模板
+- 输出一个更接近 VitaWorks 当前校验约束的实验性候选 `.drc`
+- 适合在 `replace-dicom` 型候选打不开时继续探测格式边界
+
+如果你已经确认这条路径能打开，但软件里仍显示模板里的日期，可以继续试：
+
+```bash
+pnpm run drc:from-output -- --mode template-pixels --refresh-dates
+```
+
+这条命令会额外：
+
+- 原地刷新模板 `project.xml` 里的项目日期
+- 原地刷新 `DICOM/DICOM.xml` 里的 `Study/Series/Image` 日期时间
+- 原地刷新每张模板 DICOM 里的 `StudyDate/SeriesDate/ContentDate` 和对应时间 tag
+- 仍然避免改变任何模板 DICOM slot 的字节长度
+
 ## 命令行参数
 
 - `--src`
@@ -201,6 +247,52 @@ pnpm run extract:auto-import
   - 如果显式启用了 `--auto-import`，仍然会先执行导入或复用已有导入结果
 - `--overwrite`
   - 允许写入已有目标目录
+
+## 候选 DRC 命令
+
+如果你已经用本工具把光盘数据整理到了 `output/`，可以直接生成一个实验性的 VitaWorks 候选 `.drc`：
+
+```bash
+pnpm run drc:from-output
+```
+
+如果你希望一步完成“自动导入挂载光盘 -> 提取核心 CT -> 生成候选 `.drc`”，可以直接：
+
+```bash
+pnpm run extract:auto-import:drc
+```
+
+说明：
+
+- 这条 script 默认传入 `--overwrite`，方便重复执行
+- retained 序列仍然会输出到 `./output`
+- 候选 `.drc` 会输出到 `output/_drc_candidates/`
+
+也可以显式指定 retained 序列：
+
+```bash
+pnpm run drc:from-output -- --series-number 4
+pnpm run drc:from-output -- --series-folder CT_1mm_B70f_auxiliary_S4
+pnpm run drc:from-output -- --mode template-pixels
+```
+
+常用可选参数：
+
+- `--output-root <dir>`
+  - 默认是项目根目录下的 `output/`
+- `--template <dir>`
+  - 指向已经 `unpack` 过的 `.drc` 模板目录
+- `--selection-mode exact|truncate`
+  - 默认 `truncate`
+- `--start <n>`
+  - 只在 `truncate` 模式下有意义，用于从源序列第几张开始截取
+- `--out <file.drc>`
+  - 显式指定生成的 `.drc` 文件路径
+
+注意：
+
+- 这一步生成的是“候选 `.drc`”，主要用于拿给 `VitaWorks` 试开和观察报错
+- 它会保留模板里的 segmentation 和 mesh，所以和你的新 CT 通常并不匹配
 
 ## 默认筛选逻辑
 

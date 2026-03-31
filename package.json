@@ -35,7 +35,9 @@
   },
   "bin": {
     "dicom-core-selector": "./bin/dicom-core-selector.js",
-    "extract-core-dicom-series": "./bin/dicom-core-selector.js"
+    "extract-core-dicom-series": "./bin/dicom-core-selector.js",
+    "dicom-core-to-drc": "./bin/dicom-core-to-drc.js",
+    "observed-drc": "./bin/observed-drc.js"
   },
   "files": [
     "bin",
@@ -54,7 +56,14 @@
   "scripts": {
     "extract": "node ./run.js",
     "extract:auto-import": "node ./run.js --auto-import --dst ./output",
+    "extract:auto-import:drc": "node ./bin/dicom-core-to-drc.js --auto-import --dst ./output --overwrite",
     "extract:auto-import:dry-run": "node ./run.js --auto-import --dst ./output --dry-run",
+    "extract:drc": "node ./bin/dicom-core-to-drc.js",
+    "drc:inspect": "node ./bin/observed-drc.js inspect",
+    "drc:unpack": "node ./bin/observed-drc.js unpack",
+    "drc:pack": "node ./bin/observed-drc.js pack",
+    "drc:replace-dicom": "node ./bin/observed-drc.js replace-dicom",
+    "drc:from-output": "node ./bin/observed-drc.js from-output",
     "test": "node --test"
   }
 }
