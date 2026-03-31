@@ -7,6 +7,12 @@ function buildSeries(records) {
 
   for (const record of records) {
     const fallbackKey = [
+      record.patientName || "",
+      record.patientId || "",
+      record.patientBirthDate || "",
+      record.studyDate || "",
+      record.studyTime || "",
+      record.studyInstanceUID || "",
       record.modality || "",
       record.studyDescription || "",
       record.seriesNumber || "",
@@ -22,7 +28,18 @@ function buildSeries(records) {
     if (!seriesMap.has(key)) {
       seriesMap.set(key, {
         key,
+        patientName: String(record.patientName || ""),
+        patientId: String(record.patientId || ""),
+        patientBirthDate: String(record.patientBirthDate || ""),
+        patientSex: String(record.patientSex || ""),
+        studyDate: String(record.studyDate || ""),
+        studyTime: String(record.studyTime || ""),
+        seriesDate: String(record.seriesDate || ""),
+        seriesTime: String(record.seriesTime || ""),
+        contentDate: String(record.contentDate || ""),
+        contentTime: String(record.contentTime || ""),
         modality: String(record.modality || ""),
+        studyInstanceUID: String(record.studyInstanceUID || ""),
         studyDescription: String(record.studyDescription || ""),
         seriesDescription: String(record.seriesDescription || ""),
         sliceThickness: String(record.sliceThickness || ""),

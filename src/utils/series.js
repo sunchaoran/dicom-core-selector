@@ -4,11 +4,11 @@ const path = require("path");
 const { sanitizeName } = require("./values");
 
 function folderName(series) {
-  const thickness = series.sliceThickness || "unknown";
+  const seriesNumber = series.seriesNumber ? `S${sanitizeName(series.seriesNumber)}` : "Sunknown";
+  const modality = sanitizeName(series.modality || "unknown");
+  const thickness = `${sanitizeName(series.sliceThickness || "unknown")}mm`;
   const kernel = sanitizeName(series.convolutionKernel || "unknown");
-  const role = series.role || "retained";
-  const suffix = role !== "primary" && series.seriesNumber ? `_S${series.seriesNumber}` : "";
-  return `CT_${thickness}mm_${kernel}_${role}${suffix}`;
+  return `${seriesNumber}_${modality}_${thickness}_${kernel}`;
 }
 
 function fileRange(files) {
@@ -28,6 +28,17 @@ function numericRange(values) {
 
 function seriesToJson(series) {
   return {
+    patientName: series.patientName,
+    patientId: series.patientId,
+    patientBirthDate: series.patientBirthDate,
+    patientSex: series.patientSex,
+    studyDate: series.studyDate,
+    studyTime: series.studyTime,
+    seriesDate: series.seriesDate,
+    seriesTime: series.seriesTime,
+    contentDate: series.contentDate,
+    contentTime: series.contentTime,
+    studyInstanceUID: series.studyInstanceUID,
     seriesNumber: series.seriesNumber,
     seriesInstanceUID: series.seriesInstanceUID,
     modality: series.modality,
